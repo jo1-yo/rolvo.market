@@ -10,7 +10,7 @@ A marketplace for AI filmmakers. Clients find the person who made a film they li
 
 ## Status at a glance
 
-Rolvo is in **beta**. Sign-in and accounts are real and shared (Supabase). Projects, orders, favourites and money still live in each visitor's browser, and nothing real is charged. While `beta: true` in `config.js`, a client can start a project but the conversation shows a beta notice in place of the chat.
+Rolvo is in **beta**. Sign-in and accounts are real and shared (Supabase). Projects, orders, favourites and money still live in each visitor's browser, and nothing real is charged. While `beta: true` in `config.js`, a client can start a project, but its conversation is blurred under a window saying the team received it and will be in touch.
 
 | Piece | State | What's missing (details in [What's not done](#whats-not-done)) |
 | --- | --- | --- |
@@ -137,7 +137,7 @@ Escrow per order: `escrow.deposit` is `none | held | released | refunded`; `escr
 2. **Sign in or sign up in one step** with Google or an email code.
 3. **Onboard in 5 steps:** who you are and your work email, category, product, picks between example films, then budget and timing. Form steps can be answered by voice. A work email on the company's own domain verifies instantly; everyone else goes to admin review.
 4. **Save** films and creators to **Favourites**; follow projects in **Orders** (In progress / Finished).
-5. **Start a project** from a creator's profile. During beta the project is saved and its conversation shows a notice that chat is not open yet. Steps 6 to 9 are built and run with `beta: false`.
+5. **Start a project** from a creator's profile. During beta the project is saved and its conversation is blurred under a window: the team received it and will be in touch. Steps 6 to 9 are built and run with `beta: false`.
 6. **Agree terms in the chat:** price, deposit %, revisions, duration and first-cut date. If the creator hasn't joined, the chat says so.
 7. **Pay the deposit by card (Stripe).** It is held in escrow.
 8. **Review the first cut** (watermarked with the client's name, no download, blurred when the window loses focus). Passing releases the deposit to the creator; failing refunds it.
@@ -204,8 +204,8 @@ All switches live in [`config.js`](config.js). Empty values keep that piece in d
 | `paymentsUrl` | `https://<ref>.supabase.co/functions/v1/payments` | The payments function |
 | `emailCodes`, `smsCodes` | `true` / `false` | Live only: show the email-code / phone-code option in the sign-in sheet |
 | `codeLength` | number | Digits in a code; must equal Supabase's OTP length |
-| `beta` | `true` / `false` | `true` shows a notice in place of the chat on the client and creator sites |
-| `betaContact` | email | Shown in the beta notice: who to email to talk now. During beta the team contacts the other side by hand and charges no fees |
+| `beta` | `true` / `false` | `true` blurs the chat on the client and creator sites under a window that says the project was received |
+| `betaContact` | email | Shown in that window: who to email with questions. During beta the team follows up by hand |
 | `mcpUrl` | `https://mcp.rolvo.market/mcp` | The Connect to your AI page and its links; empty = "coming soon" |
 | `posthogKey`, `posthogHost` | `phc_…`, PostHog host | Analytics. Empty key = nothing is loaded or sent |
 | `posthogReplay` | `true` / `false` | Session replay. Leave off until consent is decided |

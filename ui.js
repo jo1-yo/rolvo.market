@@ -202,8 +202,13 @@ function thread(o, u){
   const t = h("section", { class: "thread" + (beta ? " beta" : "") },
     h("div", { class: "thead" }, h("a", { class: "btn quiet small back", href: "#/chats" }, "← Back"), avatar(other), h("div", { class: "who" }, h("b", null, APP === "admin" ? DB.nameOf(o.clientId) + " ↔ " + other.name : other.name + (other.org ? " · " + other.org : "")), h("span", null, other.where ? other.where + (other.tz ? " · " + other.tz : "") : (other.profile && other.profile.website) || other.email || "")),
       beta ? null : h("div", { style: { marginLeft: "auto" }, class: "row" }, h("span", { class: "badge " + o.status }, STATUS[o.status][0]), h("button", { class: "btn small", onclick: () => openSheet(detailsSheet(o, u)) }, "Details"))),
-    ...(beta ? [h("div", { class: "chat-empty betanote" }, h("b", null, "Rolvo is in beta testing."), h("span", null, "Chat is not open yet. During beta our team reaches out to " + first(other.name) + " for you, and we charge no fees for now."),
-      h("span", null, "To talk now, email ", h("a", { href: "mailto:" + CONFIG.betaContact }, CONFIG.betaContact), "."))] : [pinnedCard(o, u), stream, form]));
+    // beta: the conversation is there but blurred and out of reach (inert), under a window that says the project arrived
+    ...(beta ? [h("div", { class: "betabody" },
+      h("div", { class: "betablur", inert: "", "aria-hidden": "true" }, pinnedCard(o, u), stream, form),
+      h("div", { class: "betawrap" }, h("div", { class: "betawin", role: "status" }, h("b", null, "Rolvo is in beta testing."),
+        h("span", null, "We've received your project with " + first(other.name) + ". Our team will be in touch with you soon."),
+        h("span", null, "Questions? Shoot an email to ", h("a", { href: "mailto:" + CONFIG.betaContact }, CONFIG.betaContact), "."),
+        h("a", { class: "btn primary", href: APP === "merchant" ? "#/orders" : "#/chats" }, APP === "merchant" ? "Back to orders" : "Back to inbox"))))] : [pinnedCard(o, u), stream, form]));
   setTimeout(() => { stream.scrollTop = stream.scrollHeight; }, 0);
   return t;
 }
