@@ -83,7 +83,15 @@ function mountHeader({ brand, sub, links, right, home, pre, tabs }){
   const top = $("#top");
   top.replaceChildren(...[h("a", { class: "wordmark", href: home, "aria-label": brand + (sub ? " " + sub : "") }, h("img", { src: assetBase() + "media/rolvo-logo.png", alt: brand, width: "72", height: "22" }), sub ? h("span", null, sub) : null), pre ? h("div", { class: "navpre" }, ...pre) : null, h("nav", { class: "nav", "aria-label": "Main" }, ...links.map(mk)), h("div", { class: "topright" }, ...right)].filter(Boolean));
   $("#tabbar").replaceChildren(...(tabs || links).map(mk));
-  if (!scrollBound){ scrollBound = true; const f = () => top.classList.toggle("solid", scrollY > 8 || r.path !== "/"); addEventListener("scroll", f, { passive: true }); addEventListener("hashchange", () => setTimeout(f, 0)); f(); }
+  if (!scrollBound){ scrollBound = true;
+    // The header fades out as the page is pulled down and comes back as it is pulled up: `gone` runs 0 → 1 over 140px going down, and back to 0 over 50px going up.
+    let lastY = scrollY, gone = 0;
+    const fade = () => { top.style.setProperty("--gone", gone.toFixed(3)); top.classList.toggle("away", gone > .92); };
+    const f = () => { top.classList.toggle("solid", scrollY > 8 || route().path !== "/");
+      const d = scrollY - lastY; gone = scrollY < 8 ? 0 : Math.min(1, Math.max(0, gone + d / (d > 0 ? 140 : 50))); lastY = scrollY; fade(); };
+    addEventListener("scroll", f, { passive: true }); addEventListener("hashchange", () => setTimeout(() => { gone = 0; lastY = scrollY; f(); }, 0));
+    top.addEventListener("focusin", () => { gone = 0; fade(); });   // a keyboard user who tabs into a faded header gets it back
+    f(); }
   top.classList.toggle("solid", scrollY > 8 || r.path !== "/");
 }
 const assetBase = () => APP === "merchant" ? "" : "../";

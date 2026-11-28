@@ -38,7 +38,7 @@ Inter (400, 500, 600), loaded from Google Fonts. No serif. Headings are weight 4
 ## Layout
 
 - Header, page and footer share one container, so their left and right edges line up at every width: `.wrap` with `padding-inline: var(--edge)`.
-- The header is 64px (58px under 900px wide), sticky, with a blurred background once the page scrolls.
+- The header is 64px (58px under 900px wide), sticky, with a blurred background once the page scrolls. It fades away as the page is pulled down and returns as soon as it is pulled up, so it never sits over the films for long. Nothing on the page may draw over it.
 - Check every change at 1440 and 375 wide. No horizontal scroll, ever.
 
 ## Buttons
