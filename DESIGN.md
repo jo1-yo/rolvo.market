@@ -96,6 +96,7 @@ Everything a visitor can press speaks the same language as the buttons.
 - **Orders** is a list in two groups, In progress and Finished. A row is the creator's cover, the project and creator, the status with what happens next, the date and the price. Hovering lifts the row to a white surface; it opens the conversation.
 - **Favourites** shows one thing at a time, Films or Creators, switched with tags that carry a count.
 - **Messages** is two columns inside the page edges: the list (the open row is a white surface) and the conversation as one frosted pane. The order sits at the top of that pane behind a hairline, not in a box. Their messages are white bubbles, yours are ink. The news line is hidden here so the conversation gets the full height.
+- **Beta.** While `beta` is on, the conversation stays in place but blurred and out of reach, under one small frosted window: a line saying the project was received, and an email for questions. The header of the conversation stays sharp.
 - A news line sits above the header on the client site (`.newsbar`), for visitors only: one bold statement, one muted fact, one small white button that opens the questions. It scrolls away with the page. With an account it is gone.
 - Sections that are not open yet (Use cases, Pricing, Connect to your AI) are not in the header. Each appears the day its page opens.
 - **Notices** (`#toast`) are white pills with the ring and shadow, bottom centre. Never a dark slab.
