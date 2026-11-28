@@ -207,7 +207,8 @@ function thread(o, u){
       h("div", { class: "betablur", inert: "", "aria-hidden": "true" }, pinnedCard(o, u), stream, form),
       h("div", { class: "betawrap" }, h("div", { class: "betawin", role: "status" }, h("b", null, "Rolvo is in beta testing."),
         h("span", null, "We've received your project with " + first(other.name) + ". Our team will be in touch with you soon."),
-        h("span", null, "Questions? Shoot an email to ", h("a", { href: "mailto:" + CONFIG.betaContact }, CONFIG.betaContact), "."))))] : [pinnedCard(o, u), stream, form]));
+        h("span", null, "Questions? Shoot an email to ", h("a", { href: "mailto:" + CONFIG.betaContact }, CONFIG.betaContact), "."),
+        h("a", { class: "btn primary", href: APP === "merchant" ? "#/orders" : "#/chats" }, APP === "merchant" ? "Back to orders" : "Back to inbox"))))] : [pinnedCard(o, u), stream, form]));
   setTimeout(() => { stream.scrollTop = stream.scrollHeight; }, 0);
   return t;
 }
