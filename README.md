@@ -3,29 +3,38 @@
 A marketplace for AI filmmakers. Clients find the person who made a film they liked, pay into escrow, review watermarked cuts and release payment on approval.
 
 - **Live:** https://rolvo.market/ · [creator site](https://rolvo.market/creator/) · [admin](https://rolvo.market/admin/) (GitHub Pages from `main`, no build step; every push to `main` deploys)
-- **Addresses:** the market is the root of this repo and is served at `rolvo.market` (the `CNAME` file; domain and DNS are at Cloudflare). The old `imjane.top/promptflix/` address and the old `/market/…` links forward here. Every path in the code is relative, so the address lives only in DNS, the Pages custom domain and the allowed URLs in Google and Supabase.
+- **Addresses:** the market is the root of this repo and is served at `rolvo.market` (the `CNAME` file; domain and DNS are at Cloudflare, HTTPS enforced). Old `/market/…` links forward to the root. Every path in the code is relative, so the address lives only in DNS, the Pages custom domain and the allowed URLs in Google and Supabase.
+- **Names:** the product is **Rolvo** and the repo is `rolvo.market`. It was called Promptflix first, and a few internal names were kept on purpose: the Cloudflare Worker `promptflix`, the `pfm.*` storage keys and the ledger account `"promptflix"`. Don't rename them in passing.
+- **Last brought up to date:** 2026-11-28.
 - **For coding agents:** read [`AGENTS.md`](AGENTS.md) first. It lists the rules and the traps.
 
 ## Status at a glance
 
-The market is a **working prototype**. Every flow runs end to end in one browser, but data lives in that browser and nothing real is charged yet.
+Rolvo is in **beta**. Sign-in and accounts are real and shared (Supabase). Projects, orders, favourites and money still live in each visitor's browser, and nothing real is charged. While `beta: true` in `config.js`, a client can start a project but the conversation shows a beta notice in place of the chat.
 
 | Piece | State | What's missing (details in [What's not done](#whats-not-done)) |
 | --- | --- | --- |
-| Client, creator and admin sites | ✅ Working (demo data) | Shared backend. Each browser has its own copy of the data |
-| Sign-in: email codes | ✅ Live (sent from a Gmail account as "Rolvo Market") | A sender on rolvo.market once the domain is active |
-| Sign-in: phone codes | 🟡 Demo (code shown on screen) | SMS provider |
-| Sign-in: Google | 🟡 Code done, waiting on keys | Client ID in `config.js`, then publish the Google app |
+| Client, creator and admin sites | ✅ Live at rolvo.market | Orders, chats and favourites are per browser |
+| Sign-in: Google | ✅ Live (Google's own button, token checked by Supabase) | Brand verification, so Google's screen shows the Rolvo name and logo |
+| Sign-in: email codes | ✅ Live (sent from a Gmail account as "Rolvo Market") | A sender on rolvo.market (e.g. Resend) |
+| Sign-in: phone codes | 🟡 Hidden live (`smsCodes: false`); demo shows the code on screen | A paid SMS provider |
+| Accounts in the database | ✅ Live: `market_profiles`, `market_logins`. One email can be a client and a creator | — |
+| Admin: Overview, Clients, Creators | ✅ Live, read from the database; Verify writes to it | Orders, Payments and Trust views still read the browser's own data |
+| Chat between client and creator | 🟡 Off during beta (notice shown). The chat itself is browser-only | Messages in the database: PR #22 (draft) |
 | Payments in: card through Stripe (order amount + card fee) | 🟡 Code done, demo mode | Supabase function deployed, Stripe test keys, server-side order amounts |
 | Creator wallet: balance, payout method, withdrawals (Stripe Connect) | 🟡 Demo works; live code written, never run against Stripe | Stripe account with Connect enabled, function deployed, orders in the database |
-| Escrow, revisions, contract breaks | ✅ Working (browser ledger) | Real money movement and creator payouts |
-| Match a reference (client `#/match`) | ✅ Live. Reads an uploaded file or a YouTube link in the browser | Other sites' videos can't be read; category guess is rough; phone speed untested |
-| Real creators (87) | ✅ Live, unclaimed | Outreach. Invites are a status flag, no email is sent |
+| Escrow, revisions, contract breaks | 🟡 Working in the browser ledger, behind the beta notice | Real money movement and creator payouts |
+| Match a reference (client `#/match`, "Start from a video you like") | ✅ Live. Takes a link, a file or a sentence; needs an account | Other sites' videos can't be read; category guess is rough; phone speed untested |
+| Favourites and Orders pages (client) | ✅ Live | Saved in the browser only; they don't follow an account to another device |
+| Creators: 418 in the data, 362 shown (those with a film or a cover image), 20 featured first | ✅ Live, all unclaimed | Outreach. "Copy invite" copies a message; Rolvo sends no email |
+| Analytics (PostHog) | ✅ Live on the three sites. Session replay off | Consent banner decision before replay is turned on |
 | Privacy policy and terms | ✅ Live (draft) | Legal review |
-| Repo checks on every PR | ✅ GitHub Actions | — |
-| Connect to your AI (client `#/connect`): remote MCP server + JSON API, read-only | 🟡 Code done, not deployed. The page says "Opening soon" | Run `server/mcp/mcp.sql`, deploy the Worker, set `mcpUrl` (see [Going live](#going-live)) |
-| Claude PR review + `@claude` | 🟡 Workflows in place | Repo secret `ANTHROPIC_API_KEY` (see [Pull requests](#pull-requests)) |
+| Repo checks on every PR | ✅ GitHub Actions | Tests: PR #24 |
+| Connect to your AI (client `#/connect`): remote MCP server + JSON API, read-only | 🟡 Worker deployed (workers.dev) and `mcp.sql` run. The site still says "coming soon" | Custom domain `mcp.rolvo.market`, then set `mcpUrl` (see [Connect to your AI](#connect-to-your-ai)) |
+| Claude PR review + `@claude` | 🟡 Workflows in place, skipping themselves | Repo secret `ANTHROPIC_API_KEY` (see [Pull requests](#pull-requests)) |
 | Select showcase (`select/`) | ✅ Live | — |
+
+**Open pull requests (2026-11-28):** #22 (draft: real messages, order forms in chat, client wallet) and #24 (payments function fixes, first tests). Both conflict with `main` and need a rebase.
 
 ## Repo map
 
@@ -35,9 +44,10 @@ The market is a **working prototype**. Every flow runs end to end in one browser
 | [`creator/`](creator/) · [`admin/`](admin/) | HTML shells for the other two sites. They load the same scripts as the client site. |
 | [`market/`](market/) | Forwarding pages only, so links to the old `/market/…` addresses keep working. |
 | [`privacy/`](privacy/) · [`terms/`](terms/) | Privacy policy and terms (needed for Google sign-in branding). |
-| [`server/`](server/) | Payments Edge Function (Deno) and SQL for Supabase. Not deployed. |
-| [`server/mcp/`](server/mcp/) · [`wrangler.toml`](wrangler.toml) | Connect to your AI: a Cloudflare Worker (remote MCP server and JSON API over the creator list) and the SQL for personal keys and the call log. Not deployed. |
-| [`tools/`](tools/) | Python pipeline that builds `creators.js` from research data, and `embed.mjs`, which builds `embeds.js` (film fingerprints for Match a reference). |
+| [`server/`](server/) | SQL for Supabase ([`market.sql`](server/market.sql), already run on the live project) and the payments Edge Function (Deno, not deployed). |
+| [`server/mcp/`](server/mcp/) · [`wrangler.toml`](wrangler.toml) | Connect to your AI: a Cloudflare Worker (remote MCP server and JSON API over the creator list) and the SQL for personal keys and the call log. Deployed on workers.dev; not yet linked from the site. |
+| [`tools/`](tools/) | Python pipeline that builds `creators.js` from research data; `filmmeta.py`, which builds `filmmeta.js` (each film's shape and cover still); and `embed.mjs`, which builds `embeds.js` (film fingerprints for Match a reference). |
+| [`DESIGN.md`](DESIGN.md) | The visual system. Read it before any UI change. |
 | [`select/`](select/) | Rolvo Select: a curated showcase where every film plays inside the site. Creator names hidden on purpose. |
 | [`scripts/check.mjs`](scripts/check.mjs) | Repo checks, run locally and in CI. |
 | [`.github/workflows/`](.github/workflows/) | CI: `check` (required), `claude-review`, `claude` (`@claude` mentions). |
@@ -49,33 +59,37 @@ The market is a **working prototype**. Every flow runs end to end in one browser
 - Classic `<script>` tags (not ES modules), loaded in a fixed order. All files share one global scope.
 - Rendering: a small `h(tag, attrs, ...children)` DOM helper in `ui.js`. Each site has a `render()` that rebuilds the main view from state.
 - Routing: hash router (`#/creators`, `#/chat/:id`, …). `route()` and `go()` in `ui.js`.
-- Styling: one stylesheet, [`styles.css`](styles.css). Warm light look after the Cursor study in Tasta: off-white canvas, dark ink, white cards, one orange marker. CSS custom properties in `:root`. Mobile-first, works down to 375 px.
+- Styling: one stylesheet, [`styles.css`](styles.css). Warm off-white canvas, dark ink, frosted panes, pill buttons, no accent colour. The full system is in [`DESIGN.md`](DESIGN.md). CSS custom properties in `:root`. Mobile-first, works down to 375 px.
 - Fonts: Inter (400, 500, 600) from Google Fonts. Icons: inline SVG.
 - Match a reference is the one page that loads outside code: [transformers.js](https://github.com/huggingface/transformers.js) 4.3.2 from jsDelivr and the image model `Xenova/mobileclip_s0` (about 45 MB, cached by the browser) from Hugging Face, both fetched only when a visitor gives a reference. The site itself still has no npm and no build step.
 - Browser APIs: `localStorage`, IndexedDB (uploaded preview files), Web Speech API (voice answers in onboarding), `crypto.subtle` (sign-in nonce).
 
 **Data (today)**
-- [`store.js`](store.js) is the whole data layer: a `DB` object over one JSON blob in `localStorage` (key `pfm.v3`), plus `Files` over IndexedDB (`pfm-files`) for uploaded cuts.
+- Accounts are in Supabase (see **Auth**). Everything else is in the browser.
+- [`store.js`](store.js) is the browser data layer: a `DB` object over one JSON blob in `localStorage` (key `pfm.v3`), plus `Files` over IndexedDB (`pfm-files`) for uploaded cuts.
 - Every `DB` method is meant to map onto one Supabase table or RPC later. Keep method names and record shapes stable.
-- Seed data: [`seed.js`](seed.js) (taxonomy, styles, brief keywords, demo clients) and generated [`creators.js`](creators.js).
+- Seed data: [`seed.js`](seed.js) (taxonomy, styles, brief keywords, demo clients) and generated [`creators.js`](creators.js) and [`filmmeta.js`](filmmeta.js).
 
 **Auth** ([`auth.js`](auth.js))
-- One sheet for sign-in and sign-up. Google, phone (SMS code) or email (email code). No passwords.
+- One sheet for sign-in and sign-up: one email-or-phone field, then Google's button, and a line pointing to the other site ("Are you a filmmaker? Join as a creator"). No passwords. Live, the phone option is hidden until `smsCodes` is on.
 - Google: Google Identity Services (`accounts.google.com/gsi/client`). Google renders its own button and account chooser and returns a signed ID token bound to a one-time nonce. With Supabase configured, the token is verified server-side with `supabase.auth.signInWithIdToken`.
 - Email and phone: Supabase Auth OTP (`signInWithOtp`, `verifyOtp`).
 - Demo mode (no keys): codes are generated and shown on screen.
-- Sessions are kept per site (`merchant`, `creator`, `admin`), so one browser can play both sides of a deal.
+- Sessions are kept per site (`merchant`, `creator`, `admin`), so one browser can play both sides of a deal. One email can hold a client account and a creator account; the public sites take any email, and the admin console only the addresses in `adminEmails`.
+- `Cloud` in `auth.js` mirrors the signed-in account to `market_profiles` and logs each sign-in in `market_logins`.
 
 **Payments** ([`pay.js`](pay.js), [`server/functions/payments/index.ts`](server/functions/payments/index.ts))
 - Stripe Payment Element (cards) and PayPal JS SDK Buttons (PayPal balance only; PayPal's own card option is turned off so all cards go through Stripe).
 - Server: one Supabase Edge Function (Deno, no dependencies) that creates Stripe PaymentIntents, creates and captures PayPal orders, verifies the Stripe webhook signature (HMAC SHA-256), and records payments in `market_payments`.
 - Card numbers never touch Rolvo.
 
-**Backend (planned):** Supabase. Postgres with row-level security, Auth, Storage, Edge Functions. Schema so far: [`server/market.sql`](server/market.sql) (accounts, sign-in log, orders, payments).
+**Backend:** Supabase project "Rolvo" (free plan). In use today: Auth, and Postgres with row-level security for accounts, the sign-in log and Connect-to-your-AI keys. The `market_orders` and `market_payments` tables exist but nothing writes to them yet. Schema: [`server/market.sql`](server/market.sql) and [`server/mcp/mcp.sql`](server/mcp/mcp.sql). Storage and Edge Functions are not in use yet.
+
+**Analytics** ([`analytics.js`](analytics.js)): PostHog (US cloud), on only when `posthogKey` is set. Pageviews are sent by hand with a `route` (the hash path, never its query, so search words stay in the browser). A visitor is anonymous until sign-in, then events carry the account id, never the name or email. Session replay is off (`posthogReplay`); if turned on it never runs on admin and masks all page text.
 
 **Media**
 - Creator films are embedded from where the creator posted them: YouTube (`youtube-nocookie.com`), Vimeo, or MP4 files from X (`video.twimg.com`).
-- Covers: YouTube `maxresdefault`, falling back to `hqdefault` (letterboxed, cropped in CSS).
+- Covers: for YouTube an HD frame from the film, chosen by `tools/filmmeta.py`; Vimeo's still at 1280 px; otherwise the creator's site image. Films show at their own shape (`filmmeta.js`), so portrait films are tall and nothing is cropped.
 - X's video CDN refuses requests with a cross-site referrer, so every page sets `<meta name="referrer" content="no-referrer">`. YouTube and Vimeo iframes set their own policy.
 
 **Data pipeline** ([`tools/`](tools/)): Python 3 standard library plus `curl` and macOS `sips`. YouTube IDs are checked with oEmbed; X posts come from the public fxtwitter API.
@@ -86,10 +100,11 @@ The market is a **working prototype**. Every flow runs end to end in one browser
 | --- | --- | --- |
 | `@supabase/supabase-js` (UMD, jsDelivr) | 2.117.3 | `config.js` (only when Supabase keys are set) |
 | Google Identity Services | Google-hosted, unversioned | `auth.js`, when a Google client ID is set |
+| `posthog-js` (PostHog's install snippet) | 1.455.2 | `analytics.js`, when `posthogKey` is set |
 | Stripe.js | v3 | `pay.js`, live mode only |
 | PayPal JS SDK | PayPal-hosted, unversioned | `pay.js`, live mode only |
 
-**Hosting and CI:** GitHub Pages (`.nojekyll`, custom domain on the parent `jo1-yo.github.io` repo). GitHub Actions runs [`scripts/check.mjs`](scripts/check.mjs) on every pull request, plus Claude review ([`anthropics/claude-code-action@v1`](https://github.com/anthropics/claude-code-action)) once a key is set.
+**Hosting and CI:** GitHub Pages (`.nojekyll`, custom domain `rolvo.market` from this repo's `CNAME` file). The Connect-to-your-AI Worker is on Cloudflare and builds from this repo on every push; Cloudflare adds a "Workers Builds" check to each PR, which is not required to merge. GitHub Actions runs [`scripts/check.mjs`](scripts/check.mjs) on every pull request, plus Claude review ([`anthropics/claude-code-action@v1`](https://github.com/anthropics/claude-code-action)) once a key is set.
 
 ## How the market works
 
@@ -101,7 +116,7 @@ The market is a **working prototype**. Every flow runs end to end in one browser
 | Creator | `/creator/` | Filmmakers: claim a crawled profile or apply, then work orders from an inbox | `creator.js` (`APP = "creator"`) |
 | Admin | `/admin/` | The Rolvo team: money, verification, discovery, disputes | `admin.js` (`APP = "admin"`) |
 
-Script load order on every site: `seed.js` → `creators.js` → `config.js` → `store.js` → `ui.js` → `auth.js` → `pay.js` → `voice.js` → the site script. The site script defines `APP` and calls `bootShared()`.
+Script load order on every site: `seed.js` → `creators.js` → `filmmeta.js` → `config.js` → `analytics.js` → `store.js` → `ui.js` → `auth.js` → `pay.js` → `voice.js` → (`connect.js` on the client site) → the site script. The site script defines `APP` and calls `bootShared()`.
 
 **Order lifecycle** (`o.status` in `store.js`)
 
@@ -118,16 +133,17 @@ Escrow per order: `escrow.deposit` is `none | held | released | refunded`; `escr
 
 **What a client does**
 
-1. **Browse without an account.** Home has a search box, popular categories and selected work. **Creators** has a filter column (price, time zone, category, style, turnaround, on-platform) and sorting. Every card is a real video cover and every film plays in the site.
-2. **Sign in or sign up in one step** with Google, phone or email.
-3. **Onboard in 5 steps:** who you are and your work email, category, product, A/B picks between example films, then budget and timing. Form steps can be answered by voice. A work email on the company's own domain verifies instantly; everyone else goes to admin review.
-4. **Start a project** from a creator's profile. A chat opens with the order card pinned on top. If the creator hasn't joined, the chat says an invite went out.
-5. **Agree terms in the chat:** price, deposit %, revisions, duration and first-cut date.
-6. **Pay the deposit by card (Stripe) or PayPal.** It is held in escrow.
-7. **Review the first cut** (watermarked with the client's name, no download, blurred when the window loses focus). Passing releases the deposit to the creator; failing refunds it.
-8. **Revise up to the agreed count**, approve the final, **pay the balance**, get the clean master, and both sides leave reviews.
+1. **Browse without an account.** A first visit opens two picture questions (what are you making, which film is closest). Home is a wall of films at their own shapes under the tags Discover and For you; featured creators come first. **Creators** lists everyone with a film or a cover. Every film plays in the site.
+2. **Sign in or sign up in one step** with Google or an email code.
+3. **Onboard in 5 steps:** who you are and your work email, category, product, picks between example films, then budget and timing. Form steps can be answered by voice. A work email on the company's own domain verifies instantly; everyone else goes to admin review.
+4. **Save** films and creators to **Favourites**; follow projects in **Orders** (In progress / Finished).
+5. **Start a project** from a creator's profile. During beta the project is saved and its conversation shows a notice that chat is not open yet. Steps 6 to 9 are built and run with `beta: false`.
+6. **Agree terms in the chat:** price, deposit %, revisions, duration and first-cut date. If the creator hasn't joined, the chat says so.
+7. **Pay the deposit by card (Stripe).** It is held in escrow.
+8. **Review the first cut** (watermarked with the client's name, no download, blurred when the window loses focus). Passing releases the deposit to the creator; failing refunds it.
+9. **Revise up to the agreed count**, approve the final, **pay the balance**, get the clean master, and both sides leave reviews.
 
-**Match a reference** (`#/match`, button on the home page, no account needed). The client gives a video they like and gets films that look like it.
+**Match a reference** (`#/match`, the "Start from a video you like" bar on the home page; needs an account). The client gives a video they like and gets films that look like it.
 
 - **What can be read:** a file from their computer (six frames across its length), a YouTube link (the cover and three mid-film stills), or a direct `.mp4` / `.webm` / `.mov` link. Instagram, TikTok, Vimeo and most other sites don't let a browser read their video; there the client picks the kind and look by hand and films are ranked on those two tags.
 - **How it ranks:** the frames go through a small CLIP image model in the visitor's browser and become one fingerprint. [`embeds.js`](embeds.js) holds the same fingerprint for every film in the library. Films are ordered by how close the two are, two per creator at most. Nothing is uploaded.
@@ -142,14 +158,14 @@ Escrow per order: `escrow.deposit` is `none | held | released | refunded`; `escr
 - **Typical delivery time** runs from Same day to A month or more. It means paid deposit to first cut, not how fast they reply.
 - **Work** (`#/work`) lets creators and applicants browse other creators' films by category. Until a creator sets rates, the site shows a category estimate marked `~`, never a made-up quote.
 
-**Admin views:** Overview (money, funnel, sign-ins and payments by method, needs attention, activity) · Orders · Payments · Clients (one-click Verify / Revoke) · Creators · Discovery (crawled profiles and invites) · Trust (early endings, failed pre-reviews, break limits) · Integrations (which pieces are live or demo).
+**Admin views:** Overview (money, funnel, sign-ins and payments by method, needs attention, activity) · Orders · Payments · Clients (one-click Verify / Revoke) · Creators (profile, the creator's own site, Copy invite) · Discovery · Trust (early endings, failed pre-reviews, break limits) · Integrations (which pieces are live or demo). Live, Overview, Clients and Creators read real accounts from the database (`Live` in `admin.js`) and Verify writes through the `market_set_verified` function; the other views still show the browser's own data.
 
-**Creators on the site:** 87 real people from the team's research list, across brand ads, narrative film, experimental and music video, animation and AI UGC. Covers and players come from their own YouTube uploads (IDs checked with oEmbed) or their own X posts. None has joined Rolvo: profiles say so, and prices are labelled estimates. 33 more handles with no public video (mostly Instagram-only fashion creators) wait in admin Discovery. Rebuild with [`tools/README.md`](tools/README.md).
+**Creators on the site:** `creators.js` holds 418 real people: about 120 from the team's research list and 300 from the outreach list. 362 are shown, those with a film (259) or at least a cover image from their own site (103); the rest stay hidden until a work link is added. Films and covers come from their own YouTube and Vimeo uploads (IDs checked with oEmbed), their X posts or their portfolio pages; the outreach list's were scraped and not reviewed one by one. None has claimed a profile yet, and prices are labelled estimates. `featured` in `config.js` (20 handles) decides who is listed first. Rebuild with [`tools/README.md`](tools/README.md), then re-run `tools/filmmeta.py` and `tools/embed.mjs`.
 
 ## Run it locally
 
 ```bash
-cd promptflix
+cd rolvo.market
 python3 -m http.server 8131
 # http://localhost:8131/          client
 # http://localhost:8131/creator/  creator
@@ -186,14 +202,21 @@ All switches live in [`config.js`](config.js). Empty values keep that piece in d
 | `stripePk` | `pk_test_…` / `pk_live_…` | Card payments (also needs `paymentsUrl`) |
 | `paypalClientId` | PayPal REST app client ID | PayPal payments (also needs `paymentsUrl`) |
 | `paymentsUrl` | `https://<ref>.supabase.co/functions/v1/payments` | The payments function |
-| `adminEmails` | list | Who may open admin (client-side only for now) |
+| `emailCodes`, `smsCodes` | `true` / `false` | Live only: show the email-code / phone-code option in the sign-in sheet |
+| `codeLength` | number | Digits in a code; must equal Supabase's OTP length |
+| `beta` | `true` / `false` | `true` shows a notice in place of the chat on the client and creator sites |
+| `mcpUrl` | `https://mcp.rolvo.market/mcp` | The Connect to your AI page and its links; empty = "coming soon" |
+| `posthogKey`, `posthogHost` | `phc_…`, PostHog host | Analytics. Empty key = nothing is loaded or sent |
+| `posthogReplay` | `true` / `false` | Session replay. Leave off until consent is decided |
+| `featured` | list of creator handles | Who is listed first, in this order |
+| `adminEmails` | list | Who may try to open admin. The data admin sees is guarded in the database by `role = 'admin'` |
 | `supportEmail` | email | Contact shown on privacy and terms |
 
 ## Going live
 
 Every integration is optional and independent. Fill [`config.js`](config.js) one piece at a time; anything left empty stays in demo mode.
 
-**Google sign-in**
+**Google sign-in** (done for rolvo.market; kept as a record and for a new environment)
 
 Sign-in uses Google's own "Continue with Google" button. Clicking it opens Google's account chooser on accounts.google.com, which returns an ID token signed by Google.
 
@@ -215,7 +238,7 @@ Google sign-in is free and doesn't use Google Cloud credits or need billing.
    - **Code length**: Authentication → Sign In / Providers → Email → Email OTP Length is set to 6. It must equal `codeLength` in `config.js`; new projects may default to 8.
    - Supabase allows one code per address every 60 seconds, so the sheet's Resend button waits 60 seconds when live.
 3. Phone: enable the Phone provider and connect an SMS provider (Twilio, MessageBird or Vonage).
-   Live, the email and phone tabs stay hidden until `emailCodes` / `smsCodes` are `true` in `config.js`. Supabase's built-in mailer only delivers to your own team, so email codes also need custom SMTP. Until then the sign-in sheet shows Google only.
+   Live, each option stays hidden until `emailCodes` / `smsCodes` is `true` in `config.js`. Today email is on and phone is off.
 4. Add `https://rolvo.market/` to Authentication → URL Configuration → Redirect URLs.
 
 **Accounts in the database**
@@ -223,12 +246,12 @@ Google sign-in is free and doesn't use Google Cloud credits or need billing.
 Run [`server/market.sql`](server/market.sql) once in the Supabase SQL editor. From then on:
 
 - Every sign-up gets a row in `market_profiles` (email, phone, name, avatar, sign-in methods, role, company, onboarding answers, verified flag). Every sign-in adds a row to `market_logins`.
-- After Supabase Auth succeeds the site calls the `market_enter` function (`Cloud` in [`auth.js`](auth.js)). The database sets the side on first sign-in (client or creator), refuses an account on the wrong site, and never grants admin.
+- After Supabase Auth succeeds the site calls the `market_enter` function (`Cloud` in [`auth.js`](auth.js)). The database marks the account as a client, a creator or both (`is_client`, `is_creator`; creator answers go in the `creator_*` columns), and never grants admin.
 - Onboarding answers and profile edits are pushed to the signed-in account's row. People can only edit their own descriptive fields; role, verification, email and phone change only through the SQL functions.
 - Make yourself an admin by hand after your first sign-in: `update market_profiles set role = 'admin' where email = 'you@example.com';` and add the same address to `adminEmails` in config.js.
 - If the SQL hasn't been run, sign-in still works and a console warning says accounts aren't being stored.
 
-Orders, chats and creator approval are still browser-only (see below).
+Orders, chats, favourites and creator approval are still browser-only (see below). Re-run `market.sql` after it changes; it is written to be run again safely.
 
 **Payments and payouts (Stripe + Stripe Connect)**
 
@@ -273,10 +296,10 @@ Lets a client's own agent (Claude, ChatGPT, Cursor…) search creators and read 
 
 Every call needs a personal key. A signed-in client makes one on `#/connect`; only its hash is stored (`market_agent_keys`) and each tool call is logged against the account (`market_agent_calls`). Sending messages, orders and booking calls are not built: they wait for messages and orders to live in the database.
 
-1. Supabase → SQL editor: run [`server/mcp/mcp.sql`](server/mcp/mcp.sql) (after `market.sql`).
-2. Cloudflare: the Worker `promptflix` is connected to this repo and builds from [`wrangler.toml`](wrangler.toml), so a merge to `main` deploys it. Its variables are public values only (site address, Supabase URL and publishable key).
-3. Cloudflare → Workers → `promptflix` → Settings → Domains & Routes → add the custom domain `mcp.rolvo.market`.
-4. Set `mcpUrl: "https://mcp.rolvo.market/mcp"` in `config.js`. Until then the page says "Opening soon" and shows no address.
+1. ✅ Supabase → SQL editor: run [`server/mcp/mcp.sql`](server/mcp/mcp.sql) (after `market.sql`). Done on the live project.
+2. ✅ Cloudflare: the Worker `promptflix` is connected to this repo and builds from [`wrangler.toml`](wrangler.toml), so a merge to `main` deploys it. It answers on its workers.dev address. Its variables are public values only (site address, Supabase URL and publishable key).
+3. To do: Cloudflare → Workers → `promptflix` → Settings → Domains & Routes → add the custom domain `mcp.rolvo.market`. Only that subdomain: `rolvo.market` itself must stay on GitHub Pages.
+4. To do: set `mcpUrl: "https://mcp.rolvo.market/mcp"` in `config.js`. Until then the nav entry says "coming soon" and no address is shown. Not yet tested end to end with a real key.
 
 Local test: serve the site on 8131, run the Worker's `fetch` with `SITE=http://localhost:8131` and a `DEV_KEY` (a test key accepted without Supabase; never set it in production), then `npx @modelcontextprotocol/inspector --cli http://localhost:8788/mcp/<DEV_KEY> --transport http --method tools/list`.
 
@@ -285,11 +308,13 @@ Local test: serve the site on 8131, run the Worker's `fetch` with `SITE=http://l
 In rough priority order. Each item says where the work goes.
 
 **1. A real backend (blocks almost everything else)**
-- [ ] Create a Supabase project (the old one, `wbbzlaeqzfrffooqenvs`, no longer exists). Paid plan once real users depend on it; free projects pause after a week idle.
-- [ ] Move `store.js` from `localStorage` to Supabase tables with row-level security: creators, orders, messages, deliveries, payments, ledger, reviews, breaks, discovered. Keep the `DB` method names; swap their bodies for queries/RPCs. Today **each browser has its own data**, so a teammate can't see an order you created.
+- [x] Supabase project ("Rolvo"), accounts and the sign-in log in the database, admin reading them.
+- [ ] Paid Supabase plan once real users depend on it; free projects pause after a week idle.
+- [ ] Move the rest of `store.js` from `localStorage` to Supabase tables with row-level security: orders, messages, deliveries, payments, ledger, reviews, breaks, favourites, creator claims. Keep the `DB` method names; swap their bodies for queries/RPCs. Today **each browser has its own data**, so a creator never sees the project a client started. Messages and a client wallet are drafted in PR #22.
+- [ ] Turn the chat back on (`beta: false`) once messages reach the other side.
 - [ ] Move uploaded cuts from IndexedDB to Supabase Storage (or Mux / Cloudflare Stream) with signed, expiring URLs.
 - [ ] Realtime chat (Supabase Realtime) instead of re-rendering on local changes.
-- [ ] Admin rights from a server-side role, not `CONFIG.adminEmails` (anyone can read and edit that list in the browser).
+- [ ] Admin Orders, Payments and Trust views from the database. (Accounts already are: the database only returns other people's rows to `role = 'admin'`, so editing `adminEmails` in the browser shows nothing real.)
 
 **1b. Matching and the creator side of the market**
 - [ ] Client briefs that creators can see and answer. Needs a `briefs` table first (data is per browser today), a weekly cap on outreach, and new copy for the creator landing page, which says clients don't post jobs.
@@ -298,10 +323,10 @@ In rough priority order. Each item says where the work goes.
 - [ ] Test Match a reference on phones; the first use downloads about 45 MB.
 
 **2. Sign-in**
-- [ ] Paste the Google client ID into `googleClientId` and test Google's popup on localhost and rolvo.market.
-- [ ] Google Cloud: publish the app; add home page, privacy and terms URLs; verify `rolvo.market` in Search Console; submit brand verification.
-- [ ] Supabase Auth: SMS provider (Twilio or similar). Google, the email code templates and custom SMTP are done.
-- [ ] Move email codes off Gmail to a sender on rolvo.market (e.g. Resend, `noreply@rolvo.market`) once the domain is active.
+- [x] Google sign-in and email codes live on rolvo.market.
+- [ ] Google Cloud: verify `rolvo.market` in Search Console and submit brand verification, so Google's screen shows the Rolvo name and logo.
+- [ ] Supabase Auth: a paid SMS provider (Twilio or similar), then `smsCodes: true`.
+- [ ] Move email codes off Gmail to a sender on rolvo.market (e.g. Resend, `noreply@rolvo.market`). Gmail allows about 500 a day.
 
 **3. Payments**
 - [ ] Deploy `server/functions/payments`, set Stripe and PayPal **test** keys, add the Stripe webhook, run a full test order.
@@ -318,7 +343,8 @@ In rough priority order. Each item says where the work goes.
 - [ ] Stronger client verification than "work email matches website domain".
 
 **5. Creators and growth**
-- [ ] Real outreach to the 87 listed creators and the 33 in Discovery. "Invite" only sets a flag today; no email is sent.
+- [ ] Get listed creators to claim their profiles. Outreach is done by hand outside the site: admin's "Copy invite" copies a message, and no email is sent by Rolvo.
+- [ ] Review the 300 outreach-list profiles; their films and covers were scraped and not checked one by one. 56 creators have no film or cover and are hidden.
 - [ ] Take-down path for creators who don't want a listing (the privacy page promises it by email).
 - [ ] Re-host or refresh covers: they hotlink YouTube and X, and links can break.
 - [ ] Email / push notifications for new messages, terms, deliveries and payments.
@@ -326,7 +352,9 @@ In rough priority order. Each item says where the work goes.
 **6. Product**
 - [ ] Brief reader and matching use a keyword list (`LEXICON` in `seed.js`, `DB.readBrief` / `DB.match`). Replace with an LLM.
 - [ ] Voice onboarding asks scripted questions through the Web Speech API (Chrome / Safari only). Replace with a real voice agent.
-- [ ] Analytics, error reporting.
+- [x] Analytics (PostHog).
+- [ ] Error reporting. A consent banner, if session replay or EU traffic calls for one.
+- [ ] Favourites in the database so they follow an account.
 - [x] Own domain: `rolvo.market`, registered at Cloudflare. DNS points to GitHub Pages and the `CNAME` file is in this repo. The origin also has to be listed in Google Cloud and Supabase.
 - [ ] Legal review of privacy and terms. They're a first draft.
 
@@ -358,14 +386,16 @@ Until a secret exists, both Claude jobs skip themselves with a notice, and PRs s
 | File | Role |
 | --- | --- |
 | `config.js` | Keys and live/demo switches |
+| `analytics.js` | PostHog: `track()`, hand-sent pageviews, identify on sign-in |
 | `store.js` | Data layer: identities, orders, escrow state machine, ledger, payments, invites |
 | `auth.js` | Google / email / phone sign-in: Google's own button (ID token, verified by Supabase when set), Supabase codes, or demo |
 | `pay.js` | Checkout sheet: Stripe Payment Element or PayPal Buttons, or demo |
 | `ui.js` | Shared UI: `h()`, router, header and footer, sheets, covers, video player, chat and order card, watermarked preview |
-| `merchant.js` · `creator.js` · `admin.js` | The three sites |
+| `merchant.js` · `creator.js` · `admin.js` | The three sites. `merchant.js` also holds Favourites, Orders and the questions window; `admin.js` holds `Live`, the database reads |
 | `connect.js` | Connect to your AI: the `#/connect` page and the home entry (client site only) |
 | `voice.js` | "Talk it through" voice answers for onboarding (Web Speech API) |
 | `seed.js` · `creators.js` | Taxonomy, styles and demo clients · generated creator data (don't edit by hand) |
+| `filmmeta.js` | Generated: each film's shape and cover still (don't edit by hand) |
 | `embeds.js` | Generated image fingerprints of every film, loaded only by Match a reference (don't edit by hand) |
 | `privacy/` · `terms/` | Legal pages (contact from `supportEmail`) |
 | `server/` | Payments Edge Function and SQL |
