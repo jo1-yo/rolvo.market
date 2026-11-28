@@ -205,6 +205,7 @@ All switches live in [`config.js`](config.js). Empty values keep that piece in d
 | `emailCodes`, `smsCodes` | `true` / `false` | Live only: show the email-code / phone-code option in the sign-in sheet |
 | `codeLength` | number | Digits in a code; must equal Supabase's OTP length |
 | `beta` | `true` / `false` | `true` shows a notice in place of the chat on the client and creator sites |
+| `betaContact` | email | Shown in the beta notice: who to email to talk now. During beta the team contacts the other side by hand and charges no fees |
 | `mcpUrl` | `https://mcp.rolvo.market/mcp` | The Connect to your AI page and its links; empty = "coming soon" |
 | `posthogKey`, `posthogHost` | `phc_…`, PostHog host | Analytics. Empty key = nothing is loaded or sent |
 | `posthogReplay` | `true` / `false` | Session replay. Leave off until consent is decided |
