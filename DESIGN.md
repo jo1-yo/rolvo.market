@@ -84,6 +84,7 @@ Everything a visitor can press speaks the same language as the buttons.
 
 - A window is the sheet panel with `.winp`: a step count top left ("1/2"), one optional text action top right, a question as the h2, then the answers. No title bar, no close row, no lead paragraph.
 - **Questions on arrival.** Two questions, each a grid of picture answers (`.qgrid` of `.qcard`: a 4:3 cover and a name), then three rounds of "Pick the closest film." with the playing film in the middle and its neighbours blurred.
+- **Start from a video you like.** The floating bar on the home page opens a small window: the line as the h2, one field (a link or a few words) with Find, and under it Upload a file. The results open on the reference page.
 - Sign-in is asked for only when there is something to show for it: results, creators, search.
 
 ## Navigation
