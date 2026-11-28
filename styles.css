@@ -995,3 +995,14 @@ button.chip:hover,label.chip:hover{box-shadow:var(--ring2)}
 .top{opacity:calc(1 - var(--gone,0))}
 .top.away{pointer-events:none}
 .ccard .top{z-index:auto;opacity:1;pointer-events:auto}
+
+/* v25 · the window behind "Start from a video you like" (merchant.js openRefWindow) */
+.panel.winp.refp{max-width:560px}
+.panel.winp.refp .win-body{padding:30px 28px 26px;gap:20px}
+.panel.winp.refp h2{font-size:clamp(22px,2.6vw,26px);font-weight:500;letter-spacing:-.01em}
+.refin{max-width:none;flex-wrap:nowrap}
+.refin .i{flex:1 1 auto;height:48px;font-size:16px;background:#fff}
+.refin .btn{height:48px;padding:0 22px;flex:none}
+.refalt{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.refalt .hint{margin:0}
+@media(max-width:520px){.panel.winp.refp .win-body{padding:24px 18px 22px}.refin{flex-wrap:wrap}.refin .btn{flex:1 1 100%}}

@@ -268,7 +268,8 @@ function vHome(m, q){
       h("p", { class: "lead" }, "Explore outstanding work, hire proven creators, and bring your next project to life.")),
     h("div", { class: "row cta" }, h("button", { class: "btn primary big", onclick: () => TASTE.get() ? openRecommended() : openTaste() }, "Hire a filmmaker"))));
   // the one search on the site: a bar that floats under the header while the wall scrolls and opens the reference page
-  m.prepend(h("div", { class: "findbar" }, h("a", { href: "#/match" }, SEARCH_ICON(), h("span", null, "Start from a video you like"))));
+  // the bar opens a window to give the reference in; the results still open on the reference page (#/match)
+  m.prepend(h("div", { class: "findbar" }, h("a", { href: "#/match", onclick: e => { e.preventDefault(); me() ? openRefWindow() : openSignIn(() => { render(); openRefWindow(); }, MATCH_SIGNIN); } }, SEARCH_ICON(), h("span", null, "Start from a video you like"))));
   const tabBtn = (id, label, onclick) => h("button", { role: "tab", "aria-pressed": String(tab === id), onclick }, label);
   const films = tab && tab !== "rec" ? tabFilms(tab) : null;
   m.append(h("section", { class: "wrap section tight", id: "films" },
@@ -487,6 +488,21 @@ const MATCH = {
   rank(s, vec, self){ const n = {}; const tags = x => { const i = s.styles.indexOf(x.w[2]); return (i === 0 ? 5 : i > 0 ? 3 : 0) + (x.w[1] === s.cat ? 3 : 0); };
     const score = vec ? x => READER.sim(vec, x.w) + tags(x) * 0.004 : tags;
     return tastePool().filter(x => workKey(x.w) !== self).map(x => ({ x, s: score(x) })).filter(y => y.s > 0).sort((a, b) => b.s - a.s).map(y => y.x).filter(x => (n[x.c.id] = (n[x.c.id] || 0) + 1) <= 2).slice(0, 12); } };
+/* The window behind "Start from a video you like": a link, a few words or a file. A link or a file opens the reference page,
+   words go to search: the same three paths as the form on that page. */
+function openRefWindow(){
+  const link = h("input", { class: "i", type: "text", name: "u", "aria-label": "A link to a video, or a description of it", placeholder: "Paste a link, or describe the video", autocomplete: "off" });
+  const file = h("input", { type: "file", accept: "video/*", hidden: true, onchange: e => { const f = e.target.files[0]; if (!f) return;
+    if (MATCHFILE) URL.revokeObjectURL(MATCHFILE.url); MATCHFILE = { name: f.name, url: URL.createObjectURL(f) }; track("reference_submitted", { kind: "file" }); closeSheet(); if (location.hash !== "#/match") go("#/match"); else render(); } });
+  const form = h("form", { class: "matchin refin", onsubmit: e => { e.preventDefault(); const v = link.value.trim(); let ok = false; try { ok = /^https?:$/.test(new URL(v).protocol); } catch {}
+      if (!ok){ if (/^https?:|^www\./i.test(v)) return toast("Paste a full link, starting with https://"); if (v.length < 3) return toast("Paste a link or describe the video in a few words."); closeSheet(); return goSearch(v); }
+      track("reference_submitted", { kind: "link" }); if (MATCHFILE){ URL.revokeObjectURL(MATCHFILE.url); MATCHFILE = null; } closeSheet(); tabGo(MATCH.url({ u: v, cat: "", styles: [] })); } },
+    link, h("button", { class: "btn primary", type: "submit" }, "Find"), file);
+  openSheet(h("div", { class: "win-body" }, h("h2", null, "Start from a video you like"), form,
+    h("div", { class: "refalt" }, h("button", { class: "btn", type: "button", onclick: () => file.click() }, "Upload a file"), h("span", { class: "hint" }, "Read in your browser. Never uploaded."))));
+  const p = $("#panel"); p.classList.add("winp", "searchp", "refp"); p.setAttribute("aria-label", "Start from a video you like");
+  setTimeout(() => link.focus(), 60);
+}
 function vMatch(m, q){
   const s = MATCH.parse(q); const film = s.u ? filmLink(s.u) : null; const has = !!(s.u || MATCHFILE);
   MATCHCUR = has ? { ...s, file: MATCHFILE && MATCHFILE.name } : null;
