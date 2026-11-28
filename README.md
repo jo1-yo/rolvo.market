@@ -360,7 +360,7 @@ In rough priority order. Each item says where the work goes.
 
 ## Pull requests
 
-`main` is protected: changes go through a pull request, the **check** workflow must pass, and one approval is needed. Merging deploys immediately. (The repo owner can still push directly in an emergency.)
+`main` is protected: changes go through a pull request, the **check** workflow must pass, and one approval is needed. The branch must also be up to date with `main`: start from `origin/main` (`git fetch origin && git switch -c <branch> origin/main`), push the branch to this repo rather than a fork, and press **Update branch** on the PR if `main` has moved. Merging deploys immediately. (The repo owner can still push directly in an emergency.)
 
 **Three things run on every PR**
 
