@@ -31,7 +31,7 @@ Rolvo is in **beta**. Sign-in and accounts are real and shared (Supabase). Proje
 | Privacy policy and terms | ✅ Live (draft) | Legal review |
 | Repo checks on every PR | ✅ GitHub Actions | Tests: PR #24 |
 | Connect to your AI (client `#/connect`): remote MCP server + JSON API, read-only | 🟡 Worker deployed (workers.dev) and `mcp.sql` run. The site still says "coming soon" | Custom domain `mcp.rolvo.market`, then set `mcpUrl` (see [Connect to your AI](#connect-to-your-ai)) |
-| Claude PR review + `@claude` | 🟡 Workflows in place, skipping themselves | Repo secret `ANTHROPIC_API_KEY` (see [Pull requests](#pull-requests)) |
+| `@claude` in a PR or issue comment | 🟡 Workflow in place, skips itself | Repo secret `ANTHROPIC_API_KEY` (see [How we work](#how-we-work)). The automatic PR review was removed: with no key it showed a green tick without reading anything |
 | Select showcase (`select/`) | ✅ Live | — |
 
 **Open pull requests (2026-11-28):** #22 (draft: real messages, order forms in chat, client wallet) and #24 (payments function fixes, first tests). Both conflict with `main` and need a rebase.
@@ -50,7 +50,7 @@ Rolvo is in **beta**. Sign-in and accounts are real and shared (Supabase). Proje
 | [`DESIGN.md`](DESIGN.md) | The visual system. Read it before any UI change. |
 | [`select/`](select/) | Rolvo Select: a curated showcase where every film plays inside the site. Creator names hidden on purpose. |
 | [`scripts/check.mjs`](scripts/check.mjs) | Repo checks, run locally and in CI. |
-| [`.github/workflows/`](.github/workflows/) | CI: `check` (required), `claude-review`, `claude` (`@claude` mentions). |
+| [`.github/workflows/`](.github/workflows/) | CI: `check` (required), `claude` (`@claude` mentions, needs a key). |
 
 ## Tech stack
 
@@ -104,7 +104,7 @@ Rolvo is in **beta**. Sign-in and accounts are real and shared (Supabase). Proje
 | Stripe.js | v3 | `pay.js`, live mode only |
 | PayPal JS SDK | PayPal-hosted, unversioned | `pay.js`, live mode only |
 
-**Hosting and CI:** GitHub Pages (`.nojekyll`, custom domain `rolvo.market` from this repo's `CNAME` file). The Connect-to-your-AI Worker is on Cloudflare and builds from this repo on every push; Cloudflare adds a "Workers Builds" check to each PR, which is not required to merge. GitHub Actions runs [`scripts/check.mjs`](scripts/check.mjs) on every pull request, plus Claude review ([`anthropics/claude-code-action@v1`](https://github.com/anthropics/claude-code-action)) once a key is set.
+**Hosting and CI:** GitHub Pages (`.nojekyll`, custom domain `rolvo.market` from this repo's `CNAME` file). The Connect-to-your-AI Worker is on Cloudflare and builds from this repo on every push; Cloudflare adds a "Workers Builds" check to each PR, which is not required to merge. GitHub Actions runs [`scripts/check.mjs`](scripts/check.mjs) on every pull request.
 
 ## How the market works
 
@@ -359,27 +359,33 @@ In rough priority order. Each item says where the work goes.
 - [x] Own domain: `rolvo.market`, registered at Cloudflare. DNS points to GitHub Pages and the `CNAME` file is in this repo. The origin also has to be listed in Google Cloud and Supabase.
 - [ ] Legal review of privacy and terms. They're a first draft.
 
-## Pull requests
+## How we work
 
-`main` is protected: changes go through a pull request, the **check** workflow must pass, and one approval is needed. The branch must also be up to date with `main`: start from `origin/main` (`git fetch origin && git switch -c <branch> origin/main`), push the branch to this repo rather than a fork, and press **Update branch** on the PR if `main` has moved. Merging deploys immediately. (The repo owner can still push directly in an emergency.)
+These are the team's rules, for people and for coding agents alike. [`AGENTS.md`](AGENTS.md) carries the same rules in short form; if you change one, change both.
 
-**Three things run on every PR**
+**1. One work session, one branch, one pull request.**
+- Start from the latest `main`, every time: `git fetch origin && git switch -c <branch> origin/main`. Push the branch to this repo, not to a fork.
+- Everything asked for in that session goes onto that branch as further commits. Do not open a pull request per small change: several branches that each touch `styles.css` conflict with each other and each waits for its own checks.
+- Look at the work in the local preview (`python3 -m http.server 8131`). The live site does not change until the merge.
+- Open one pull request when the session's work is done, and merge it when the owner says to ship. Merging deploys at once.
+- Exception: a change to payments, sign-in or the database SQL gets a pull request of its own and a careful read before it merges. A mistake there loses money or leaks data.
+
+**2. What `main` requires.** Changes go in through a pull request; the **check** workflow must pass; the branch must be up to date with `main` (press **Update branch** on the pull request, or rebase, if `main` has moved). No approval is required: with two people, every merge was bypassing it. Never push to `main` directly.
+
+**3. No check that only looks like one.** A workflow that cannot do its job is removed, not left to pass. The automatic Claude review was removed for this reason: without a key it reported success on every pull request without reading it. Bring it back only together with a key.
+
+**What runs on a pull request**
 
 | Workflow | What it does | Needs |
 | --- | --- | --- |
 | [`check`](.github/workflows/check.yml) | `node scripts/check.mjs`: every page's scripts compile **together** (catches a duplicate top-level name across files, which silently breaks the page); the Deno function parses; no secret keys (Stripe, Google client secret, Supabase secret / service role, private keys); no `.DS_Store` or absolute local paths. **Required to merge.** | Nothing |
-| [`claude-review`](.github/workflows/claude-review.yml) | Claude reads `AGENTS.md` and the diff, leaves inline comments on real problems (bugs, escrow/payment logic, secrets, global-name clashes, missing demo paths, mobile breakage) and one summary comment. Re-runs on each push; skips drafts. Advisory, not required. | Repo secret |
-| [`claude`](.github/workflows/claude.yml) | Mention `@claude` in a PR or issue comment to ask a question or request a change. Claude works on the PR branch (never `main`) and runs the checks before committing. Only the owner and collaborators can trigger it. | Repo secret |
+| [`claude`](.github/workflows/claude.yml) | Mention `@claude` in a PR or issue comment to ask a question or request a change. Claude works on the PR branch (never `main`) and runs the checks before committing. Only the owner and collaborators can trigger it. | Repo secret `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` (Settings → Secrets and variables → Actions). Without one it skips itself |
 
-**Turning on the Claude workflows:** add one repository secret in GitHub → Settings → Secrets and variables → Actions:
-- `ANTHROPIC_API_KEY`: an API key from console.anthropic.com (billed per use), **or**
-- `CLAUDE_CODE_OAUTH_TOKEN`: run `claude setup-token` locally to use a Claude subscription instead.
+Cloudflare also adds a "Workers Builds" result to each pull request (the Connect-to-your-AI Worker). It is not required.
 
-Until a secret exists, both Claude jobs skip themselves with a notice, and PRs still merge on **check** alone.
-
-**Before opening a PR**
+**Before opening a pull request**
 - Run `node scripts/check.mjs`.
-- For UI changes, run the site locally and click through the flow you touched at desktop and phone width (the checks don't open a browser). Say in the PR what you tested.
+- For UI changes, run the site locally and click through the flow you touched at desktop and phone width (the checks don't open a browser). Say in the pull request what you tested and what you did not.
 - To join, ask the repo owner to add you under Settings → Collaborators.
 
 ## Code map
