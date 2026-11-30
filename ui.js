@@ -200,18 +200,17 @@ function threadList(list, cur, u){
         h("div", { class: "r" }, h("span", null, ago(o.updatedAt)), h("span", { class: "badge " + o.status }, STATUS[o.status][0].replace("Contract ready", "Contract")))); }),
     list.length ? null : h("p", { class: "hint", style: { padding: "20px" } }, "Nothing here yet."));
 }
-/* Beta: the window over a conversation. The whole page blurs behind it, like every other window; closing it by any
-   route (the button, Esc, a click outside) goes back to the home page, because the chat under it is not open yet. */
-function openBetaWindow(other){
+/* Beta: the window over a page that is not open yet (a conversation, the creator Wallet). The whole page blurs behind it, like every other window; closing it by any
+   route (the button, Esc, a click outside) goes to `back`, because the page under it is not open yet. */
+function openBetaWindow(line, stay = "chat", back = "#/", label = "Back to home"){   // line: what is not open yet · stay: the route it covers · back: where closing it goes
   const sh = $("#sheet"), p = $("#panel"); if (!sh.hidden && !sh.classList.contains("closing") && p.classList.contains("betap")) return;   // already up: a re-render must not restart it
-  const back = "#/";
   openSheet([h("div", { class: "win-body" }, h("h2", null, "Rolvo is in beta testing."),
-    h("p", null, "We've received your project with " + first(other.name) + ". Our team will be in touch with you soon."),
+    h("p", null, line),
     h("p", null, "Questions? Shoot an email to ", h("a", { href: "mailto:" + CONFIG.betaContact }, CONFIG.betaContact), ".")),
-    h("button", { class: "betago", type: "button", onclick: closeSheet }, "Back to home")]);
+    h("button", { class: "betago", type: "button", onclick: closeSheet }, label)]);
   p.classList.add("winp", "betap"); p.setAttribute("aria-label", "Rolvo is in beta testing");
-  sheetAfter = () => { if (route().parts[0] === "chat") go(back); };
-  const gone = () => { if (route().parts[0] === "chat") return; removeEventListener("hashchange", gone); if (p.classList.contains("betap")){ sheetAfter = null; closeSheet(); } };   // left by the browser's own Back
+  sheetAfter = () => { if (route().parts[0] === stay) go(back); };
+  const gone = () => { if (route().parts[0] === stay) return; removeEventListener("hashchange", gone); if (p.classList.contains("betap")){ sheetAfter = null; closeSheet(); } };   // left by the browser's own Back
   addEventListener("hashchange", gone);
 }
 function thread(o, u){
@@ -227,7 +226,7 @@ function thread(o, u){
       beta ? null : h("div", { style: { marginLeft: "auto" }, class: "row" }, h("span", { class: "badge " + o.status }, STATUS[o.status][0]), h("button", { class: "btn small", onclick: () => openSheet(detailsSheet(o, u)) }, "Details"))),
     // beta: the conversation is drawn but out of reach (inert); a window over the whole page says the project arrived
     ...(beta ? [h("div", { class: "betabody", inert: "", "aria-hidden": "true" }, pinnedCard(o, u), stream, form)] : [pinnedCard(o, u), stream, form]));
-  if (beta) setTimeout(() => openBetaWindow(other), 0);
+  if (beta) setTimeout(() => openBetaWindow("We've received your project with " + first(other.name) + ". Our team will be in touch with you soon."), 0);
   setTimeout(() => { stream.scrollTop = stream.scrollHeight; }, 0);
   return t;
 }
