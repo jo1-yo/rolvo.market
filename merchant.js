@@ -640,7 +640,18 @@ function vAccount(m){
   const rows = [["Sign-in", [u.email, u.phone].filter(Boolean).join(" · "), "via " + via], ["Name", u.name], ["Company", [u.org, p.website].filter(Boolean).join(" · ")], ["Work email", p.workEmail],
     ["Looking for", p.cat ? TAXONOMY[p.cat].name + (p.styles && p.styles.length ? " · " + p.styles.map(st => STYLES[st].name).join(", ") : "") : ""],
     ["Budget", budget ? money(budget[0]) + "–" + (budget[1] > 500000 ? "∞" : money(budget[1])) : ""], ["Verification", u.verified ? "Verified" : u.onboarded ? "In review" : ""]].filter(r => r[1]);
+  // Wallet: the balance, Add funds and what went in and out, on the account page itself. Demo funds until payments are connected (pay.js Wallet).
+  const wallet = h("div", { class: "stack acct-wallet", id: "wallet" }, h("p", { class: "hint" }, "Loading your wallet…"));
+  const drawW = w => { const tag = Wallet.tag(w.mode);
+    wallet.replaceChildren(...[
+      h("div", { class: "wcard main" }, h("span", { class: "eyebrow" }, tag ? "Wallet · " + tag.toLowerCase() + " balance" : "Wallet"), h("b", { class: "wnum" }, money(w.balance)),
+        h("div", null, h("button", { class: "btn primary", onclick: () => Wallet.sheet(drawW) }, "Add funds")),
+        h("span", { class: "hint" }, w.mode === "demo" ? "Rolvo is in beta testing: payments aren't connected yet, so no real money is added or spent." : Wallet.buys(1000))),
+      w.rows.length ? h("div", { class: "tbl" }, h("table", null, h("thead", null, h("tr", null, h("th", null, "When"), h("th", null, "What"), h("th", { style: { textAlign: "right" } }, "Amount"))),
+        h("tbody", null, ...w.rows.map(r => h("tr", null, h("td", null, when(r.created_at)), h("td", null, r.kind === "topup" ? (r.method === "demo" ? "Demo funds" : "Added funds") : r.kind === "refund" ? "Refund" : (r.note || "Order")), h("td", { class: "num" + (r.amount > 0 ? " ok" : "") }, (r.amount > 0 ? "+" : "−") + money(Math.abs(r.amount)))))))) : null].filter(Boolean)); };
+  Wallet.load().then(drawW, e => wallet.replaceChildren(h("div", { class: "notice warn" }, h("b", null, "Couldn't load your wallet. "), e.message)));
   m.append(h("section", { class: "wrap section narrow" }, h("h1", { class: "pname" }, "Account"),
+    wallet,
     h("dl", { class: "acct" }, ...rows.map(([k, v, note]) => h("div", null, h("dt", null, k), h("dd", null, v, note ? h("small", null, note) : null)))),
     h("div", { class: "row acct-actions" }, h("button", { class: "btn", onclick: () => { W = { step: 0 }; go("#/onboarding"); } }, "Edit details"), h("a", { class: "btn", href: "#/orders" }, "Orders"), h("button", { class: "btn quiet", onclick: () => { DB.signOut(); go("#/"); } }, "Sign out"))));
 }
