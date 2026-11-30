@@ -189,10 +189,11 @@ function vChats(root, id){
   let o = id ? DB.order(id) : (innerWidth > 800 ? list[0] : null);
   if (o && !(o.clientId === u.id || o.creatorId === u.id || APP === "admin")) o = null;
   // ph-no-capture: session replays show a blank block here, never the conversation
-  root.append(h("div", { class: "chats ph-no-capture" + (o ? " open" : "") }, threadList(list, o, u), o ? thread(o, u) : h("div", { class: "thread none" }, h("div", { class: "chat-empty" }, list.length ? h("span", null, "Pick a conversation.") : [h("b", { style: { color: "var(--fg)", fontWeight: 500 } }, APP === "creator" ? "No projects yet." : "No conversations yet."), h("span", null, APP === "creator" ? "When a client starts a project with you, the chat opens here." : "Start a project with a creator and the chat opens here."), APP === "merchant" ? h("a", { class: "btn", href: "#/work" }, "Browse creators") : null]))));
+  // no conversations at all: one centred message with the next step, not an empty list beside an empty pane
+  root.append(h("div", { class: "chats ph-no-capture" + (o ? " open" : "") + (list.length ? "" : " bare") }, list.length ? threadList(list, o, u) : null, o ? thread(o, u) : h("div", { class: "thread none" }, h("div", { class: "chat-empty" }, list.length ? h("span", null, "Pick a conversation.") : [h("b", { style: { color: "var(--fg)", fontWeight: 500 } }, APP === "creator" ? "No projects yet." : "No conversations yet."), h("span", null, APP === "creator" ? "When a client starts a project with you, the chat opens here. Clients find you through your films." : "Start a project with a creator and the chat opens here."), APP === "merchant" ? h("a", { class: "btn primary", href: "#/work" }, "Browse creators") : APP === "creator" ? h("a", { class: "btn primary", href: "#/work" }, "Add your work") : null]))));
 }
 function threadList(list, cur, u){
-  return h("aside", { class: "tlist" }, h("div", { class: "th" }, h("h2", null, APP === "creator" ? "Inbox" : "Messages"), APP === "creator" ? h("span", { class: "xs dim" }, DB.breaksLeft(u.id) + " breaks left") : null),
+  return h("aside", { class: "tlist" }, h("div", { class: "th" }, h("h2", null, APP === "creator" ? "Inbox" : "Messages")),
     ...list.map(o => { const other = APP === "admin" ? DB.user(o.creatorId) : otherOf(o, u.id); const need = actionNeeded(o, u.id);
       return h("a", { class: "trow", href: "#/chat/" + o.id, "aria-current": String(cur && cur.id === o.id) }, avatar(other),
         h("div", { style: { minWidth: 0 } }, h("div", { class: "n" }, need ? h("i", { class: "dot" }) : null, APP === "admin" ? DB.nameOf(o.clientId) + " ↔ " + other.name : (other.org || other.name)), h("div", { class: "t" }, o.title + " · " + lastMsg(o))),

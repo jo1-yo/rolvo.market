@@ -172,10 +172,9 @@ function vWork(m, q){
 /* ---------- dashboard ---------- */
 function dash(m, active, body){
   const u = me(); if (!u) return requireAuth(() => render()); if (!u.live) return go("#/apply");
-  const n = pendingCount(u.id);
-  const rail = h("nav", { class: "rail" }, ...[["chats", "Inbox", n], ["work", "Work"], ["profile", "Profile"], ["payouts", "Wallet"]].map(([k, l, c]) => h("a", { href: "#/" + k, "aria-current": String(k === active) }, l, c ? h("span", { class: "n" }, c) : null)));
+  // no left rail: the header (and the tab bar on a phone) already carries Inbox / Work / Profile / Wallet
   const s = h("div"); body(s);
-  m.append(h("div", { class: "wrap dash" }, rail, s));
+  m.append(h("div", { class: "wrap dash solo" }, s));
 }
 function vProfile(s){
   const c = me(); const r = DB.priceRange(c);

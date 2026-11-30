@@ -1027,3 +1027,12 @@ button.chip:hover,label.chip:hover{box-shadow:var(--ring2)}
 .msub button.chip:hover{box-shadow:inset 0 0 0 1px rgba(38,37,30,.3);color:var(--fg)}
 .msub .chip.on{background:rgba(38,37,30,.1);box-shadow:none;color:var(--fg)}
 .panel.winp.refp{overflow:hidden}   /* short and fixed: it never scrolls, so no scrollbar may flash while it rises in */
+
+/* v27 · creator pages have no left rail (the header carries the same four links): one column.
+   An inbox with no conversations is one centred message, no empty list beside it. */
+.dash.solo{grid-template-columns:minmax(0,1fr)}
+.chats.bare{grid-template-columns:minmax(0,1fr)}
+.chats.bare .thread{display:grid}
+.chats.bare .chat-empty{max-width:420px;gap:12px;font-size:15px;line-height:1.5}
+.chats.bare .chat-empty b{font-size:20px;letter-spacing:-.01em}
+.chats.bare .chat-empty .btn{margin-top:10px}
