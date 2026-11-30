@@ -86,7 +86,7 @@ function mountHeader({ brand, sub, links, right, home, pre, tabs }){
   if (!scrollBound){ scrollBound = true;
     // The header fades out as the page is pulled down and comes back as it is pulled up: `gone` runs 0 → 1 over 140px going down, and back to 0 over 50px going up.
     let lastY = scrollY, gone = 0;
-    const fade = () => { top.style.setProperty("--gone", gone.toFixed(3)); top.classList.toggle("away", gone > .92); };
+    const fade = () => { const root = document.documentElement; root.style.setProperty("--gone", gone.toFixed(3)); top.classList.toggle("away", gone > .92); root.classList.toggle("top-away", gone > .92); };   // on the root, so the floating search bar fades with the header
     const f = () => { top.classList.toggle("solid", scrollY > 8 || route().path !== "/");
       const d = scrollY - lastY; gone = scrollY < 8 ? 0 : Math.min(1, Math.max(0, gone + d / (d > 0 ? 140 : 50))); lastY = scrollY; fade(); };
     addEventListener("scroll", f, { passive: true }); addEventListener("hashchange", () => setTimeout(() => { gone = 0; lastY = scrollY; f(); }, 0));
@@ -200,14 +200,14 @@ function threadList(list, cur, u){
     list.length ? null : h("p", { class: "hint", style: { padding: "20px" } }, "Nothing here yet."));
 }
 /* Beta: the window over a conversation. The whole page blurs behind it, like every other window; closing it by any
-   route (the button, Esc, a click outside) goes back to the list, because the chat under it is not open yet. */
+   route (the button, Esc, a click outside) goes back to the home page, because the chat under it is not open yet. */
 function openBetaWindow(other){
   const sh = $("#sheet"), p = $("#panel"); if (!sh.hidden && !sh.classList.contains("closing") && p.classList.contains("betap")) return;   // already up: a re-render must not restart it
-  const back = APP === "merchant" ? "#/orders" : "#/chats";
-  openSheet(h("div", { class: "win-body" }, h("h2", null, "Rolvo is in beta testing."),
+  const back = "#/";
+  openSheet([h("div", { class: "win-body" }, h("h2", null, "Rolvo is in beta testing."),
     h("p", null, "We've received your project with " + first(other.name) + ". Our team will be in touch with you soon."),
-    h("p", null, "Questions? Shoot an email to ", h("a", { href: "mailto:" + CONFIG.betaContact }, CONFIG.betaContact), "."),
-    h("button", { class: "btn primary", type: "button", onclick: closeSheet }, APP === "merchant" ? "Back to orders" : "Back to inbox")));
+    h("p", null, "Questions? Shoot an email to ", h("a", { href: "mailto:" + CONFIG.betaContact }, CONFIG.betaContact), ".")),
+    h("button", { class: "betago", type: "button", onclick: closeSheet }, "Back to home")]);
   p.classList.add("winp", "betap"); p.setAttribute("aria-label", "Rolvo is in beta testing");
   sheetAfter = () => { if (route().parts[0] === "chat") go(back); };
   const gone = () => { if (route().parts[0] === "chat") return; removeEventListener("hashchange", gone); if (p.classList.contains("betap")){ sheetAfter = null; closeSheet(); } };   // left by the browser's own Back

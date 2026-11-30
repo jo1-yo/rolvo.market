@@ -38,7 +38,7 @@ Inter (400, 500, 600), loaded from Google Fonts. No serif. Headings are weight 4
 ## Layout
 
 - Header, page and footer share one container, so their left and right edges line up at every width: `.wrap` with `padding-inline: var(--edge)`.
-- The header is 64px (58px under 900px wide), sticky, with a blurred background once the page scrolls. It fades away as the page is pulled down and returns as soon as it is pulled up, so it never sits over the films for long. Nothing on the page may draw over it.
+- The header is 64px (58px under 900px wide), sticky, with a blurred background once the page scrolls. It fades away as the page is pulled down and returns as soon as it is pulled up, so it never sits over the films for long. The floating search bar under it fades and returns with it, at the same rate. Nothing on the page may draw over it.
 - Check every change at 1440 and 375 wide. No horizontal scroll, ever.
 
 ## Buttons
@@ -97,7 +97,7 @@ Everything a visitor can press speaks the same language as the buttons.
 - **Orders** is a list in two groups, In progress and Finished. A row is the creator's cover, the project and creator, the status with what happens next, the date and the price. Hovering lifts the row to a white surface; it opens the conversation.
 - **Favourites** shows one thing at a time, Films or Creators, switched with tags that carry a count.
 - **Messages** is two columns inside the page edges: the list (the open row is a white surface) and the conversation as one frosted pane. The order sits at the top of that pane behind a hairline, not in a box. Their messages are white bubbles, yours are ink. The news line is hidden here so the conversation gets the full height.
-- **Beta.** While `beta` is on, opening a conversation opens a window over the whole page, blurred behind like every other window: a line saying the project was received, an email for questions, and one button back to the list. Closing the window any way goes back to the list. Never blur only part of a page.
+- **Beta.** While `beta` is on, opening a conversation opens a window over the whole page, blurred behind like every other window: a line saying the project was received, an email for questions, and one action, "Back to home", the full width of the window under a hairline (no dark pill). Closing the window any way goes to the home page. The window never scrolls and never shows a scrollbar. Never blur only part of a page.
 - A news line sits above the header on the client site (`.newsbar`), for visitors only: one bold statement, one muted fact, one small white button that opens the questions. It scrolls away with the page. With an account it is gone.
 - Sections that are not open yet (Use cases, Pricing, Connect to your AI) are not in the header. Each appears the day its page opens.
 - **Notices** (`#toast`) are white pills with the ring and shadow, bottom centre. Never a dark slab.
