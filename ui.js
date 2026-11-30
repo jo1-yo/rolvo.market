@@ -200,14 +200,14 @@ function threadList(list, cur, u){
     list.length ? null : h("p", { class: "hint", style: { padding: "20px" } }, "Nothing here yet."));
 }
 /* Beta: the window over a conversation. The whole page blurs behind it, like every other window; closing it by any
-   route (the button, Esc, a click outside) goes back to the list, because the chat under it is not open yet. */
+   route (the button, Esc, a click outside) goes back to the home page, because the chat under it is not open yet. */
 function openBetaWindow(other){
   const sh = $("#sheet"), p = $("#panel"); if (!sh.hidden && !sh.classList.contains("closing") && p.classList.contains("betap")) return;   // already up: a re-render must not restart it
-  const back = APP === "merchant" ? "#/orders" : "#/chats";
-  openSheet(h("div", { class: "win-body" }, h("h2", null, "Rolvo is in beta testing."),
+  const back = "#/";
+  openSheet([h("div", { class: "win-body" }, h("h2", null, "Rolvo is in beta testing."),
     h("p", null, "We've received your project with " + first(other.name) + ". Our team will be in touch with you soon."),
-    h("p", null, "Questions? Shoot an email to ", h("a", { href: "mailto:" + CONFIG.betaContact }, CONFIG.betaContact), "."),
-    h("button", { class: "btn primary", type: "button", onclick: closeSheet }, APP === "merchant" ? "Back to orders" : "Back to inbox")));
+    h("p", null, "Questions? Shoot an email to ", h("a", { href: "mailto:" + CONFIG.betaContact }, CONFIG.betaContact), ".")),
+    h("button", { class: "betago", type: "button", onclick: closeSheet }, "Back to home")]);
   p.classList.add("winp", "betap"); p.setAttribute("aria-label", "Rolvo is in beta testing");
   sheetAfter = () => { if (route().parts[0] === "chat") go(back); };
   const gone = () => { if (route().parts[0] === "chat") return; removeEventListener("hashchange", gone); if (p.classList.contains("betap")){ sheetAfter = null; closeSheet(); } };   // left by the browser's own Back

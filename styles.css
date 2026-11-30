@@ -985,12 +985,18 @@ button.chip:hover,label.chip:hover{box-shadow:var(--ring2)}
 /* v23 · beta testing: a window over the whole page says the project arrived; the conversation under it is inert (ui.js openBetaWindow) */
 .thread.beta{grid-template-rows:auto minmax(0,1fr)}
 .betabody{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-height:0}
-.panel.winp.betap{max-width:440px}
-.panel.winp.betap .win-body{padding:36px 30px 30px;gap:10px;justify-items:center;text-align:center;color:var(--muted)}
-.panel.winp.betap h2{font-size:20px;font-weight:500;letter-spacing:-.01em;color:var(--fg)}
-.panel.winp.betap p{max-width:36ch;margin:0;font-size:15px;line-height:1.5}
-.panel.winp.betap p a{color:var(--fg);text-decoration:underline;text-underline-offset:3px}
-.panel.winp.betap .btn{margin-top:12px}
+.panel.winp.betap{max-width:380px;overflow:hidden;border-radius:22px;background:rgba(255,255,255,.94);box-shadow:0 24px 60px -12px rgba(38,37,30,.28),0 0 0 1px rgba(38,37,30,.06)}   /* overflow hidden: it never scrolls, so no scrollbar may flash while it rises in */
+.panel.winp.betap .win-body{padding:34px 30px 28px;gap:8px;justify-items:center;text-align:center;color:var(--muted)}
+.panel.winp.betap h2{margin:0 0 4px;font-size:19px;font-weight:600;letter-spacing:-.015em;color:var(--fg)}
+.panel.winp.betap p{max-width:32ch;margin:0;font-size:15px;line-height:1.5}
+.panel.winp.betap p a{color:var(--fg);text-decoration:none;border-bottom:1px solid rgba(38,37,30,.25)}
+.panel.winp.betap p a:hover{border-bottom-color:var(--fg)}
+/* One action, the full width of the window under a hairline, as in a system alert: no dark pill. */
+.betago{display:block;width:100%;height:54px;border:0;border-top:1px solid rgba(38,37,30,.1);background:transparent;font:inherit;font-size:16px;font-weight:500;letter-spacing:-.01em;color:var(--fg);cursor:pointer;transition:background .15s}
+.betago:hover{background:rgba(38,37,30,.04)}
+.betago:active{background:rgba(38,37,30,.08)}
+.betago:focus-visible{outline:2px solid var(--fg);outline-offset:-4px;border-radius:0 0 22px 22px}
+@media(max-width:759px){.panel.winp.betap{max-width:none;border-radius:22px 22px 0 0}.betago{height:calc(56px + env(safe-area-inset-bottom,0px));padding-bottom:env(safe-area-inset-bottom,0px)}}
 
 /* v24 · header: fades away as the page is pulled down, returns on the way up (ui.js mountHeader sets --gone 0 → 1).
    The creator card's price row shares the class name "top"; as a flex item it picked up the header's z-index and drew over it. */
