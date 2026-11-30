@@ -61,9 +61,9 @@ const workSrc = async w => w[4] ? (w[4].startsWith("f_") ? URL.createObjectURL(a
 
 /* sheet */
 /* Windows ease in and out. Closing fades first and hides after; opening again in that moment cancels the hide. */
-let sheetT = null;
-function openSheet(kids, wide){ const p = $("#panel"); clearTimeout(sheetT); $("#sheet").classList.remove("closing"); p.className = "panel" + (wide ? " wide" : ""); p.replaceChildren(...[kids].flat()); $("#sheet").hidden = false; p.scrollTop = 0; }
-function closeSheet(){ const sh = $("#sheet"); if (!sh.hidden && !sh.classList.contains("closing")){ sh.classList.add("closing"); clearTimeout(sheetT); sheetT = setTimeout(() => { sh.hidden = true; sh.classList.remove("closing"); }, matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 240); }
+let sheetT = null, sheetAfter = null;   // sheetAfter: run once when the open sheet closes (set after openSheet)
+function openSheet(kids, wide){ const p = $("#panel"); sheetAfter = null; clearTimeout(sheetT); $("#sheet").classList.remove("closing"); p.className = "panel" + (wide ? " wide" : ""); p.replaceChildren(...[kids].flat()); $("#sheet").hidden = false; p.scrollTop = 0; }
+function closeSheet(){ const sh = $("#sheet"); if (!sh.hidden && !sh.classList.contains("closing")){ const after = sheetAfter; sheetAfter = null; if (after) setTimeout(after, 0); sh.classList.add("closing"); clearTimeout(sheetT); sheetT = setTimeout(() => { sh.hidden = true; sh.classList.remove("closing"); }, matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 240); }
   if (typeof Auth !== "undefined") Auth.referrer(null); if (window.Voice) Voice.stop(); for (const v of document.querySelectorAll("#panel video")){ v.pause(); v.removeAttribute("src"); v.load(); } for (const n of document.querySelectorAll("#panel iframe, #panel .hoverplay")) n.remove(); }
 const phead = (t, sub) => h("div", { class: "phead" }, h("div", null, h("h2", null, t), sub ? h("div", { class: "sub" }, sub) : null), h("button", { class: "close", type: "button", onclick: closeSheet, "aria-label": "Close" }, "×"));
 const field = (label, ctl, note) => h("label", { class: "f" }, h("span", null, label, note ? h("small", null, note) : null), ctl);
@@ -199,6 +199,20 @@ function threadList(list, cur, u){
         h("div", { class: "r" }, h("span", null, ago(o.updatedAt)), h("span", { class: "badge " + o.status }, STATUS[o.status][0].replace("Contract ready", "Contract")))); }),
     list.length ? null : h("p", { class: "hint", style: { padding: "20px" } }, "Nothing here yet."));
 }
+/* Beta: the window over a conversation. The whole page blurs behind it, like every other window; closing it by any
+   route (the button, Esc, a click outside) goes back to the list, because the chat under it is not open yet. */
+function openBetaWindow(other){
+  const sh = $("#sheet"), p = $("#panel"); if (!sh.hidden && !sh.classList.contains("closing") && p.classList.contains("betap")) return;   // already up: a re-render must not restart it
+  const back = APP === "merchant" ? "#/orders" : "#/chats";
+  openSheet(h("div", { class: "win-body" }, h("h2", null, "Rolvo is in beta testing."),
+    h("p", null, "We've received your project with " + first(other.name) + ". Our team will be in touch with you soon."),
+    h("p", null, "Questions? Shoot an email to ", h("a", { href: "mailto:" + CONFIG.betaContact }, CONFIG.betaContact), "."),
+    h("button", { class: "btn primary", type: "button", onclick: closeSheet }, APP === "merchant" ? "Back to orders" : "Back to inbox")));
+  p.classList.add("winp", "betap"); p.setAttribute("aria-label", "Rolvo is in beta testing");
+  sheetAfter = () => { if (route().parts[0] === "chat") go(back); };
+  const gone = () => { if (route().parts[0] === "chat") return; removeEventListener("hashchange", gone); if (p.classList.contains("betap")){ sheetAfter = null; closeSheet(); } };   // left by the browser's own Back
+  addEventListener("hashchange", gone);
+}
 function thread(o, u){
   const other = APP === "admin" ? DB.user(o.creatorId) : otherOf(o, u.id); const isParty = u.id === o.clientId || u.id === o.creatorId;
   const items = [...DB.messages(o.id).map(m => ({ at: m.at, m })), ...o.deliveries.map(d => ({ at: d.at, d }))].sort((a, b) => a.at.localeCompare(b.at));
@@ -210,13 +224,9 @@ function thread(o, u){
   const t = h("section", { class: "thread" + (beta ? " beta" : "") },
     h("div", { class: "thead" }, h("a", { class: "btn quiet small back", href: "#/chats" }, "← Back"), avatar(other), h("div", { class: "who" }, h("b", null, APP === "admin" ? DB.nameOf(o.clientId) + " ↔ " + other.name : other.name + (other.org ? " · " + other.org : "")), h("span", null, other.where ? other.where + (other.tz ? " · " + other.tz : "") : (other.profile && other.profile.website) || other.email || "")),
       beta ? null : h("div", { style: { marginLeft: "auto" }, class: "row" }, h("span", { class: "badge " + o.status }, STATUS[o.status][0]), h("button", { class: "btn small", onclick: () => openSheet(detailsSheet(o, u)) }, "Details"))),
-    // beta: the conversation is there but blurred and out of reach (inert), under a window that says the project arrived
-    ...(beta ? [h("div", { class: "betabody" },
-      h("div", { class: "betablur", inert: "", "aria-hidden": "true" }, pinnedCard(o, u), stream, form),
-      h("div", { class: "betawrap" }, h("div", { class: "betawin", role: "status" }, h("b", null, "Rolvo is in beta testing."),
-        h("span", null, "We've received your project with " + first(other.name) + ". Our team will be in touch with you soon."),
-        h("span", null, "Questions? Shoot an email to ", h("a", { href: "mailto:" + CONFIG.betaContact }, CONFIG.betaContact), "."),
-        h("a", { class: "btn primary", href: APP === "merchant" ? "#/orders" : "#/chats" }, APP === "merchant" ? "Back to orders" : "Back to inbox"))))] : [pinnedCard(o, u), stream, form]));
+    // beta: the conversation is drawn but out of reach (inert); a window over the whole page says the project arrived
+    ...(beta ? [h("div", { class: "betabody", inert: "", "aria-hidden": "true" }, pinnedCard(o, u), stream, form)] : [pinnedCard(o, u), stream, form]));
+  if (beta) setTimeout(() => openBetaWindow(other), 0);
   setTimeout(() => { stream.scrollTop = stream.scrollHeight; }, 0);
   return t;
 }
