@@ -29,12 +29,12 @@ Rolvo is in **beta**. Sign-in and accounts are real and shared (Supabase). Proje
 | Creators: 418 in the data, 362 shown (those with a film or a cover image), 20 featured first | ✅ Live, all unclaimed | Outreach. "Copy invite" copies a message; Rolvo sends no email |
 | Analytics (PostHog) | ✅ Live on the three sites. Session replay off | Consent banner decision before replay is turned on |
 | Privacy policy and terms | ✅ Live (draft) | Legal review |
-| Repo checks on every PR | ✅ GitHub Actions | Tests: PR #24 |
+| Repo checks and tests on every PR | ✅ GitHub Actions | The tests cover the order and money rules and the payments function; no browser test |
 | Connect to your AI (client `#/connect`): remote MCP server + JSON API, read-only | 🟡 Worker deployed (workers.dev) and `mcp.sql` run. The site still says "coming soon" | Custom domain `mcp.rolvo.market`, then set `mcpUrl` (see [Connect to your AI](#connect-to-your-ai)) |
 | `@claude` in a PR or issue comment | 🟡 Workflow in place, skips itself | Repo secret `ANTHROPIC_API_KEY` (see [How we work](#how-we-work)). The automatic PR review was removed: with no key it showed a green tick without reading anything |
 | Select showcase (`select/`) | ✅ Live | — |
 
-**Open pull requests (2026-11-28):** #22 (draft: real messages, order forms in chat, client wallet) and #24 (payments function fixes, first tests). Both conflict with `main` and need a rebase.
+**Open pull requests (2026-11-30):** #22 (draft: real messages, order forms in chat, client wallet). It conflicts with `main` and needs a rebase.
 
 ## Repo map
 
@@ -50,6 +50,7 @@ Rolvo is in **beta**. Sign-in and accounts are real and shared (Supabase). Proje
 | [`DESIGN.md`](DESIGN.md) | The visual system. Read it before any UI change. |
 | [`select/`](select/) | Rolvo Select: a curated showcase where every film plays inside the site. Creator names hidden on purpose. |
 | [`scripts/check.mjs`](scripts/check.mjs) | Repo checks, run locally and in CI. |
+| [`tests/`](tests/) | `node --test`. Order and escrow rules in `store.js`; the payments function with Supabase, Stripe and PayPal stubbed. No dependencies, no network. |
 | [`.github/workflows/`](.github/workflows/) | CI: `check` (required), `claude` (`@claude` mentions, needs a key). |
 
 ## Tech stack
@@ -83,7 +84,7 @@ Rolvo is in **beta**. Sign-in and accounts are real and shared (Supabase). Proje
 - Server: one Supabase Edge Function (Deno, no dependencies) that creates Stripe PaymentIntents, creates and captures PayPal orders, verifies the Stripe webhook signature (HMAC SHA-256), and records payments in `market_payments`.
 - Card numbers never touch Rolvo.
 
-**Backend:** Supabase project "Rolvo" (free plan). In use today: Auth, and Postgres with row-level security for accounts, the sign-in log and Connect-to-your-AI keys. The `market_orders` and `market_payments` tables exist but nothing writes to them yet. Schema: [`server/market.sql`](server/market.sql) and [`server/mcp/mcp.sql`](server/mcp/mcp.sql). Storage and Edge Functions are not in use yet.
+**Backend:** Supabase project "Rolvo" (free plan). In use today: Auth, and Postgres with row-level security for accounts, the sign-in log and Connect-to-your-AI keys. The `market_orders` and `market_payments` tables exist but nothing writes to them yet. Schema: [`server/market.sql`](server/market.sql) and [`server/mcp/mcp.sql`](server/mcp/mcp.sql). Storage and Edge Functions are not in use yet. See [How Rolvo uses Supabase](#how-rolvo-uses-supabase).
 
 **Analytics** ([`analytics.js`](analytics.js)): PostHog (US cloud), on only when `posthogKey` is set. Pageviews are sent by hand with a `route` (the hash path, never its query, so search words stay in the browser). A visitor is anonymous until sign-in, then events carry the account id, never the name or email. Session replay is off (`posthogReplay`); if turned on it never runs on admin and masks all page text.
 
@@ -104,7 +105,7 @@ Rolvo is in **beta**. Sign-in and accounts are real and shared (Supabase). Proje
 | Stripe.js | v3 | `pay.js`, live mode only |
 | PayPal JS SDK | PayPal-hosted, unversioned | `pay.js`, live mode only |
 
-**Hosting and CI:** GitHub Pages (`.nojekyll`, custom domain `rolvo.market` from this repo's `CNAME` file). The Connect-to-your-AI Worker is on Cloudflare and builds from this repo on every push; Cloudflare adds a "Workers Builds" check to each PR, which is not required to merge. GitHub Actions runs [`scripts/check.mjs`](scripts/check.mjs) on every pull request.
+**Hosting and CI:** GitHub Pages (`.nojekyll`, custom domain `rolvo.market` from this repo's `CNAME` file). The Connect-to-your-AI Worker is on Cloudflare and builds from this repo on every push; Cloudflare adds a "Workers Builds" check to each PR, which is not required to merge. GitHub Actions runs [`scripts/check.mjs`](scripts/check.mjs) and the tests on every pull request.
 
 ## How the market works
 
@@ -170,7 +171,9 @@ python3 -m http.server 8131
 # http://localhost:8131/          client
 # http://localhost:8131/creator/  creator
 # http://localhost:8131/admin/    admin
+# Use port 8131: Google sign-in only works on the origins registered in Google Cloud.
 node scripts/check.mjs                   # repo checks (Node 22+)
+node --test                              # tests/ (order and money rules, payments function)
 ```
 
 `python3 -m http.server` lets the browser cache scripts. After editing, hard-reload (Cmd+Shift+R) or you may test old code.
@@ -179,7 +182,7 @@ node scripts/check.mjs                   # repo checks (Node 22+)
 
 ### Demo accounts
 
-In demo mode no email or SMS is sent: the 6-digit code appears on screen.
+Demo mode means `supabaseUrl` / `supabaseKey` are empty in `config.js`. The committed file has them set, so a local copy signs in against the live project; blank the two values locally (don't commit that) to use the accounts below. In demo mode no email or SMS is sent: the 6-digit code appears on screen.
 
 | Sign in as | How | What you'll see |
 | --- | --- | --- |
@@ -289,6 +292,8 @@ Card numbers never touch Rolvo: Stripe's Payment Element and PayPal's buttons co
 - The function trusts the amount from the browser only in test/sandbox mode. It refuses `sk_live_` keys and `PAYPAL_ENV=live` until orders are written to `market_orders` and `ORDERS_IN_DB=true`, so amounts come from the server.
 - The Stripe Connect code (onboarding, balance, withdraw, release) has been written but **never run against Stripe**; expect fixes on first test. `connect_release` trusts the browser and is test-mode only. Real releases need order state changes to run on the server.
 - A client and a creator on two different devices can't share an order yet, because orders live in each browser. This blocks real payments more than anything else.
+- The function is deployed with `--no-verify-jwt` because Stripe's webhook has no Supabase session. The payout actions check the caller's session themselves; `stripe_intent` and the PayPal actions don't know who is calling. Once orders are in the database, each of them must check that the caller is that order's client.
+- More in [Security model and known gaps](#security-model-and-known-gaps).
 - Accounts (sign-ups, sign-ins, onboarding answers) are stored in Supabase once it's configured. Orders, chats, deliveries and the ledger still live in the browser. Moving the rest of `store.js` onto Supabase tables is the next step; each method maps onto one table or RPC.
 
 ### Connect to your AI
@@ -304,6 +309,43 @@ Every call needs a personal key. A signed-in client makes one on `#/connect`; on
 
 Local test: serve the site on 8131, run the Worker's `fetch` with `SITE=http://localhost:8131` and a `DEV_KEY` (a test key accepted without Supabase; never set it in production), then `npx @modelcontextprotocol/inspector --cli http://localhost:8788/mcp/<DEV_KEY> --transport http --method tools/list`.
 
+## How Rolvo uses Supabase
+
+Supabase's three official Next.js examples are the reference for this backend. Rolvo is a static site, so not everything carries over. What each one teaches, what Rolvo does today, and what's left:
+
+| Reference | What it shows | Rolvo today | Gap |
+| --- | --- | --- | --- |
+| [Auth starter](https://github.com/supabase/supabase/tree/master/examples/auth/nextjs-full) | Two Supabase clients: one for the browser, one for the server that reads the session from **cookies**; a proxy refreshes the session on every request; protected pages check the user on the server before rendering. | No server renders pages, so there is only the browser client (`Auth.client()` in `auth.js`). The session is kept in `localStorage`, one key per site (`pfm.sb.merchant` / `creator` / `admin`), which is why one browser can hold both sides. | Nothing the browser does is a security boundary: hiding a page or checking `adminEmails` is only presentation. Every rule has to live in Postgres or in an Edge Function. Cookie sessions only matter if the site moves to Next.js. |
+| [User management](https://github.com/supabase/supabase/tree/master/examples/user-management/nextjs-user-management) | A `profiles` table keyed to `auth.users`, filled by a trigger on sign-up; row-level security so people change only their own row; avatars in Storage with their own policies. | `market_profiles`, filled by the `market_new_user` trigger. Stricter than the example: a row is readable only by its owner or an admin (the example's profiles are public), and **column grants** let the owner change descriptive fields only. Role, verification, email and phone change only inside `security definer` functions. | Storage isn't used: uploaded cuts sit in the uploader's IndexedDB. When they move, use a private bucket, one folder per order, a policy that checks the order's two parties, and signed URLs that expire. |
+| [Slack clone](https://github.com/supabase/supabase/tree/master/examples/slack-clone/nextjs-slack-clone) | Channels and messages with row-level security; tables added to the `supabase_realtime` publication so inserts reach subscribed browsers; roles and permissions in tables, put into the JWT by an auth hook and checked by an `authorize()` function. | Chats are still per browser on `main` (and switched off during beta). Admin is one column, checked by `market_is_admin()` (a lookup on each check; fine at this size). | Chats in the database with Realtime. In Realtime, row-level security decides who hears a row, so a chat's select policy is also its privacy. If roles grow beyond admin, move them into a roles table and a JWT claim as the example does. |
+
+Two rules follow, and new tables should keep to them:
+
+- **Client and creator are sides of a deal, not roles.** One login can be both (`is_client`, `is_creator`). What someone may read or change comes from their relation to the row (`client_id = auth.uid()` or `creator_id = auth.uid()` on that order or chat), never from "is a creator". Only admin is a role.
+- **The browser reads through row-level security and writes through functions.** A direct `update` from the browser is allowed only for columns with no consequence (the owner's own profile text). Anything that moves an order, money, verification or ownership is an RPC or the Edge Function, which checks who is calling and reads amounts from the database.
+
+## Security model and known gaps
+
+What is enforced today, and where:
+
+| Rule | Enforced by |
+| --- | --- |
+| A visitor who isn't signed in reads nothing from the database | Row-level security on every table (no policy matches without a session); the account tables also have no grant for `anon` |
+| People read only their own account and sign-in history; admins read all | Row-level security on `market_profiles`, `market_logins` |
+| People can't make themselves admin or verified, or change their email | Column grants; `market_enter` never sets admin; `market_set_verified` is admin-only |
+| The admin console opens only for admins | `market_enter('admin')` raises for anyone else |
+| No secret key in the repo | `scripts/check.mjs` on every PR |
+| Live payment keys can't be used while amounts come from the browser | The payments function refuses `sk_live_` and `PAYPAL_ENV=live` until `ORDERS_IN_DB=true` |
+
+Known gaps, none exploitable for money today because no payment key is live. Each one has to be closed before it is:
+
+- **`local_id` and `creator_local_id` are written by the account's owner.** They say which browser record or listed profile an account claims to be; they don't prove it. `connect_release` finds the creator to pay by `creator_local_id`, so it must stay test-only. Orders need the creator's account id (`uuid`), set by an admin-confirmed claim.
+- **`market_orders` isn't ready for use.** `creator_id` is text, so no policy can let a creator read their own orders; `status` accepts any text; `market_payments.order_id` doesn't reference an order.
+- **`stripe_intent`, `paypal_create` and `paypal_capture` don't identify the caller** (see [Before real money](#going-live)). `connect_release` accepts any signed-in account and an amount from the browser.
+- **One `verified` flag serves both sides** of an account. Verifying a company as a client also marks the same login verified as a creator.
+- **Recorded amounts differ by method:** a Stripe payment is recorded as the order amount, a PayPal one as the amount charged (order amount plus fee).
+- **The local store and the database can disagree.** The browser's copy is the working copy and is pushed to `market_profiles` after each change; the database copy only fills gaps on sign-in.
+
 ## What's not done
 
 In rough priority order. Each item says where the work goes.
@@ -311,6 +353,7 @@ In rough priority order. Each item says where the work goes.
 **1. A real backend (blocks almost everything else)**
 - [x] Supabase project ("Rolvo"), accounts and the sign-in log in the database, admin reading them.
 - [ ] Paid Supabase plan once real users depend on it; free projects pause after a week idle.
+- [ ] Keep the SQL as numbered migration files (Supabase CLI) instead of one file run by hand, so the repo and the live database can't drift apart unnoticed.
 - [ ] Move the rest of `store.js` from `localStorage` to Supabase tables with row-level security: orders, messages, deliveries, payments, ledger, reviews, breaks, favourites, creator claims. Keep the `DB` method names; swap their bodies for queries/RPCs. Today **each browser has its own data**, so a creator never sees the project a client started. Messages and a client wallet are drafted in PR #22.
 - [ ] Turn the chat back on (`beta: false`) once messages reach the other side.
 - [ ] Move uploaded cuts from IndexedDB to Supabase Storage (or Mux / Cloudflare Stream) with signed, expiring URLs.
@@ -335,7 +378,7 @@ In rough priority order. Each item says where the work goes.
 - [ ] Real refunds through Stripe / PayPal (today a refund is a ledger entry).
 - [ ] Creator payouts: first test run of the Stripe Connect flow in test mode; server-side releases; refunds through Stripe (today a refund is only a ledger entry); a route for creators in countries Stripe can't pay; tax forms.
 - [ ] Receipts and invoices; sales tax / VAT.
-- [ ] Type-check the Deno function in CI (`deno check`). It's currently only parsed.
+- [ ] Type-check the Deno function in CI (`deno check`). It's parsed and its behaviour is tested with stubs (`tests/payments.test.mjs`), but its types aren't checked.
 
 **4. Trust and content protection**
 - [ ] Server-side watermarking of preview cuts. The current watermark and blur are browser overlays: they discourage casual copying but don't stop a screen recording or a direct file URL.
@@ -378,13 +421,13 @@ These are the team's rules, for people and for coding agents alike. [`AGENTS.md`
 
 | Workflow | What it does | Needs |
 | --- | --- | --- |
-| [`check`](.github/workflows/check.yml) | `node scripts/check.mjs`: every page's scripts compile **together** (catches a duplicate top-level name across files, which silently breaks the page); the Deno function parses; no secret keys (Stripe, Google client secret, Supabase secret / service role, private keys); no `.DS_Store` or absolute local paths. **Required to merge.** | Nothing |
+| [`check`](.github/workflows/check.yml) | `node --test` (the tests in `tests/`) and `node scripts/check.mjs`: every page's scripts compile **together** (catches a duplicate top-level name across files, which silently breaks the page); the Deno function parses; no secret keys (Stripe, Google client secret, Supabase secret / service role, private keys); no `.DS_Store` or absolute local paths. **Required to merge.** | Nothing |
 | [`claude`](.github/workflows/claude.yml) | Mention `@claude` in a PR or issue comment to ask a question or request a change. Claude works on the PR branch (never `main`) and runs the checks before committing. Only the owner and collaborators can trigger it. | Repo secret `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` (Settings → Secrets and variables → Actions). Without one it skips itself |
 
 Cloudflare also adds a "Workers Builds" result to each pull request (the Connect-to-your-AI Worker). It is not required.
 
 **Before opening a pull request**
-- Run `node scripts/check.mjs`.
+- Run `node scripts/check.mjs` and `node --test`. If you change a money rule, an order state or the payments function, add or change a test in the same pull request.
 - For UI changes, run the site locally and click through the flow you touched at desktop and phone width (the checks don't open a browser). Say in the pull request what you tested and what you did not.
 - To join, ask the repo owner to add you under Settings → Collaborators.
 
@@ -408,4 +451,5 @@ Cloudflare also adds a "Workers Builds" result to each pull request (the Connect
 | `server/` | Payments Edge Function and SQL |
 | `tools/` | Pipeline that rebuilds `creators.js`; `embed.mjs` rebuilds `embeds.js` |
 | `scripts/check.mjs` | Repo checks |
+| `tests/` | `helpers.mjs` loads the site scripts or the payments function into a fresh context with stubs; `store.test.mjs`, `payments.test.mjs` |
 
