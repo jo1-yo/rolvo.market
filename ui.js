@@ -189,28 +189,28 @@ function vChats(root, id){
   let o = id ? DB.order(id) : (innerWidth > 800 ? list[0] : null);
   if (o && !(o.clientId === u.id || o.creatorId === u.id || APP === "admin")) o = null;
   // ph-no-capture: session replays show a blank block here, never the conversation
-  root.append(h("div", { class: "chats ph-no-capture" + (o ? " open" : "") }, threadList(list, o, u), o ? thread(o, u) : h("div", { class: "thread none" }, h("div", { class: "chat-empty" }, list.length ? h("span", null, "Pick a conversation.") : [h("b", { style: { color: "var(--fg)", fontWeight: 500 } }, APP === "creator" ? "No projects yet." : "No conversations yet."), h("span", null, APP === "creator" ? "When a client starts a project with you, the chat opens here." : "Start a project with a creator and the chat opens here."), APP === "merchant" ? h("a", { class: "btn", href: "#/work" }, "Browse creators") : null]))));
+  // no conversations at all: one centred message with the next step, not an empty list beside an empty pane
+  root.append(h("div", { class: "chats ph-no-capture" + (o ? " open" : "") + (list.length ? "" : " bare") }, list.length ? threadList(list, o, u) : null, o ? thread(o, u) : h("div", { class: "thread none" }, h("div", { class: "chat-empty" }, list.length ? h("span", null, "Pick a conversation.") : [h("b", { style: { color: "var(--fg)", fontWeight: 500 } }, APP === "creator" ? "No projects yet." : "No conversations yet."), h("span", null, APP === "creator" ? "When a client starts a project with you, the chat opens here. Clients find you through your films." : "Start a project with a creator and the chat opens here."), APP === "merchant" ? h("a", { class: "btn primary", href: "#/work" }, "Browse creators") : APP === "creator" ? h("a", { class: "btn primary", href: "#/work" }, "Add your work") : null]))));
 }
 function threadList(list, cur, u){
-  return h("aside", { class: "tlist" }, h("div", { class: "th" }, h("h2", null, APP === "creator" ? "Inbox" : "Messages"), APP === "creator" ? h("span", { class: "xs dim" }, DB.breaksLeft(u.id) + " breaks left") : null),
+  return h("aside", { class: "tlist" }, h("div", { class: "th" }, h("h2", null, APP === "creator" ? "Inbox" : "Messages")),
     ...list.map(o => { const other = APP === "admin" ? DB.user(o.creatorId) : otherOf(o, u.id); const need = actionNeeded(o, u.id);
       return h("a", { class: "trow", href: "#/chat/" + o.id, "aria-current": String(cur && cur.id === o.id) }, avatar(other),
         h("div", { style: { minWidth: 0 } }, h("div", { class: "n" }, need ? h("i", { class: "dot" }) : null, APP === "admin" ? DB.nameOf(o.clientId) + " ↔ " + other.name : (other.org || other.name)), h("div", { class: "t" }, o.title + " · " + lastMsg(o))),
         h("div", { class: "r" }, h("span", null, ago(o.updatedAt)), h("span", { class: "badge " + o.status }, STATUS[o.status][0].replace("Contract ready", "Contract")))); }),
     list.length ? null : h("p", { class: "hint", style: { padding: "20px" } }, "Nothing here yet."));
 }
-/* Beta: the window over a conversation. The whole page blurs behind it, like every other window; closing it by any
-   route (the button, Esc, a click outside) goes back to the home page, because the chat under it is not open yet. */
-function openBetaWindow(other){
+/* Beta: the window over a page that is not open yet (a conversation, the creator Wallet). The whole page blurs behind it, like every other window; closing it by any
+   route (the button, Esc, a click outside) goes to `back`, because the page under it is not open yet. */
+function openBetaWindow(line, stay = "chat", back = "#/", label = "Back to home"){   // line: what is not open yet · stay: the route it covers · back: where closing it goes
   const sh = $("#sheet"), p = $("#panel"); if (!sh.hidden && !sh.classList.contains("closing") && p.classList.contains("betap")) return;   // already up: a re-render must not restart it
-  const back = "#/";
   openSheet([h("div", { class: "win-body" }, h("h2", null, "Rolvo is in beta testing."),
-    h("p", null, "We've received your project with " + first(other.name) + ". Our team will be in touch with you soon."),
+    h("p", null, line),
     h("p", null, "Questions? Shoot an email to ", h("a", { href: "mailto:" + CONFIG.betaContact }, CONFIG.betaContact), ".")),
-    h("button", { class: "betago", type: "button", onclick: closeSheet }, "Back to home")]);
+    h("button", { class: "betago", type: "button", onclick: closeSheet }, label)]);
   p.classList.add("winp", "betap"); p.setAttribute("aria-label", "Rolvo is in beta testing");
-  sheetAfter = () => { if (route().parts[0] === "chat") go(back); };
-  const gone = () => { if (route().parts[0] === "chat") return; removeEventListener("hashchange", gone); if (p.classList.contains("betap")){ sheetAfter = null; closeSheet(); } };   // left by the browser's own Back
+  sheetAfter = () => { if (route().parts[0] === stay) go(back); };
+  const gone = () => { if (route().parts[0] === stay) return; removeEventListener("hashchange", gone); if (p.classList.contains("betap")){ sheetAfter = null; closeSheet(); } };   // left by the browser's own Back
   addEventListener("hashchange", gone);
 }
 function thread(o, u){
@@ -226,7 +226,7 @@ function thread(o, u){
       beta ? null : h("div", { style: { marginLeft: "auto" }, class: "row" }, h("span", { class: "badge " + o.status }, STATUS[o.status][0]), h("button", { class: "btn small", onclick: () => openSheet(detailsSheet(o, u)) }, "Details"))),
     // beta: the conversation is drawn but out of reach (inert); a window over the whole page says the project arrived
     ...(beta ? [h("div", { class: "betabody", inert: "", "aria-hidden": "true" }, pinnedCard(o, u), stream, form)] : [pinnedCard(o, u), stream, form]));
-  if (beta) setTimeout(() => openBetaWindow(other), 0);
+  if (beta) setTimeout(() => openBetaWindow("We've received your project with " + first(other.name) + ". Our team will be in touch with you soon."), 0);
   setTimeout(() => { stream.scrollTop = stream.scrollHeight; }, 0);
   return t;
 }

@@ -68,7 +68,10 @@ function vApply(m){
   W.step ??= 0;
   scrollTo(0, 0); const total = 4; const n = W.step + 1;
   const page = h("div", { class: "flow-page" }); m.append(page);
-  const head = (title, lead) => page.append(h("div", null, h("div", { class: "row between", style: { marginBottom: "22px" } }, h("span", { class: "counter" }, `${String(n).padStart(2, "0")} / 0${total}`), W.step > 0 ? h("button", { class: "link", onclick: () => { W.step--; render(); } }, "Back") : h("button", { class: "link", onclick: () => { DB.signOut(); go("#/"); } }, "Sign out")), h("div", { class: "progress" }, h("i", { style: { width: (n / total * 100) + "%" } })), h("h1", { style: { marginTop: "36px" } }, title), lead ? h("p", { class: "lead" }, lead) : null));
+  // Nobody is held in the form: every step can be skipped, and "Finish later" leaves with what is filled in so far kept. Going live still needs a name, a category, a style and a price (checked on the last step).
+  const later = () => { toast("Saved. Pick it up any time from Apply."); go("#/"); };
+  const skip = () => h("button", { class: "btn quiet big", type: "button", onclick: () => { W.step++; render(); } }, "Skip for now");
+  const head = (title, lead) => page.append(h("div", null, h("div", { class: "row between", style: { marginBottom: "22px" } }, h("span", { class: "counter" }, `${String(n).padStart(2, "0")} / 0${total}`), h("span", { class: "row", style: { gap: "20px" } }, W.step > 0 ? h("button", { class: "link", onclick: () => { W.step--; render(); } }, "Back") : h("button", { class: "link", onclick: () => { DB.signOut(); go("#/"); } }, "Sign out"), h("button", { class: "link", onclick: later }, "Finish later"))), h("div", { class: "progress" }, h("i", { style: { width: (n / total * 100) + "%" } })), h("h1", { style: { marginTop: "36px" } }, title), lead ? h("p", { class: "lead" }, lead) : null));
   const chipset = (name, items, selected, max) => h("div", { class: "chips" }, ...items.map(([v, l]) => h("label", { class: "chip" + (selected.includes(v) ? " on" : "") }, h("input", { type: "checkbox", name, value: v, checked: selected.includes(v), style: { display: "none" }, onchange: e => { const box = e.target.closest(".chips"); const on = [...box.querySelectorAll("input:checked")]; if (max && on.length > max){ e.target.checked = false; return toast("Up to " + max + "."); } e.target.parentNode.classList.toggle("on", e.target.checked); } }), l)));
 
   if (W.step === 0){
@@ -79,7 +82,7 @@ function vApply(m){
       h("div", { class: "row3" }, field("Based in", h("input", { class: "i", name: "where", required: true, value: u.where, placeholder: "City" })), field("Time zone", h("select", { class: "i", name: "tz" }, ...TZS.map(t => h("option", { value: t, selected: u.tz === t }, t)))), field("Region", h("select", { class: "i", name: "region" }, ...REGIONS.map(([v, l]) => h("option", { value: v, selected: u.region === v }, l))))),
       field("Background", h("textarea", { class: "i", name: "bg", required: true, maxlength: "160", value: u.bg, placeholder: "One line. Who you were before, what you're known for." }), "one sentence"),
       field("Tools", chipset("tools", TOOLS.map(t => [t, t]), u.tools)),
-      h("div", null, h("button", { class: "btn primary big", type: "submit" }, "Continue")));
+      h("div", { class: "row" }, h("button", { class: "btn primary big", type: "submit" }, "Continue"), skip()));
     page.append(f); return;
   }
   if (W.step === 1){
@@ -89,7 +92,7 @@ function vApply(m){
       field("Categories", chipset("cats", CATS.map(id => [id, TAXONOMY[id].name]), u.cats)),
       field("Styles", chipset("styles", Object.entries(STYLES).map(([id, s]) => [id, s.name]), u.styles, 3), "up to 3"),
       field("Clients you work best with", chipset("fit", CLIENT_TYPES.map(t => [t.id, t.name]), u.fit)),
-      h("div", null, h("button", { class: "btn primary big", type: "submit" }, "Continue")));
+      h("div", { class: "row" }, h("button", { class: "btn primary big", type: "submit" }, "Continue"), skip()));
     page.append(f); return;
   }
   if (W.step === 2){
@@ -121,13 +124,14 @@ function vApply(m){
     };
     const f = h("form", { class: "form", onsubmit: e => { e.preventDefault(); const fd = new FormData(f);
       if (fd.get("ask") === "" || fd.get("days") == null) return toast("Pick a starting price and a delivery time.");
+      if (!(u.name || "").trim() || !(u.cats || []).length || !(u.styles || []).length) { W.step = (u.name || "").trim() ? 1 : 0; render(); return toast("Add your name and what you make before going live."); }
       Object.assign(u, { ask: +fd.get("ask"), days: +fd.get("days"), live: true, rating: u.rating || 4.8, approvedAt: now() }); DB.save(); W = {}; toast(u.works.length ? "You're live. Clients can find you now." : "You're in. Add a film to show up in the market."); go("#/chats"); } },
       field("Starting price", tiers), samples,
       h("div", { class: "row2" }, field("Exact starting price (USD)", ask, "0 is fine"), h("div")),
       field("Typical delivery time", daysPicker(u.days), "from paid deposit to first cut"),
       h("p", { class: "hint" }, "This is how long a film takes you, not how fast you reply to messages. Same day is fine for quick edits and short reels."),
       h("div", { class: "notice" }, h("b", null, "Review. "), "A person on our team looks at every application before it goes live, usually within two days. In this demo you go live immediately."),
-      h("div", null, h("button", { class: "btn primary big", type: "submit" }, "Submit application")));
+      h("div", { class: "row" }, h("button", { class: "btn primary big", type: "submit" }, "Submit application"), h("button", { class: "btn quiet big", type: "button", onclick: later }, "Finish later")));
     draw();
     page.append(f);
   }
@@ -168,10 +172,9 @@ function vWork(m, q){
 /* ---------- dashboard ---------- */
 function dash(m, active, body){
   const u = me(); if (!u) return requireAuth(() => render()); if (!u.live) return go("#/apply");
-  const n = pendingCount(u.id);
-  const rail = h("nav", { class: "rail" }, ...[["chats", "Inbox", n], ["work", "Work"], ["profile", "Profile"], ["payouts", "Wallet"]].map(([k, l, c]) => h("a", { href: "#/" + k, "aria-current": String(k === active) }, l, c ? h("span", { class: "n" }, c) : null)));
+  // no left rail: the header (and the tab bar on a phone) already carries Inbox / Work / Profile / Wallet
   const s = h("div"); body(s);
-  m.append(h("div", { class: "wrap dash" }, rail, s));
+  m.append(h("div", { class: "wrap dash solo" }, s));
 }
 function vProfile(s){
   const c = me(); const r = DB.priceRange(c);
@@ -220,10 +223,14 @@ function filmPicker(c){
     h("div", { class: "worklist" }, ...c.works.map((w, i) => row(w, true, i)), ...c.shelf.map((w, i) => row(w, false, i))), add);
 }
 /* ---------- wallet ---------- */
+// What sits under the beta window: the shape of the Wallet with empty balances, nothing that can be pressed.
+const drawWalletGhost = () => [h("div", { class: "stats" }, ...[["Available", "$0"], ["On hold", "$0"], ["Earned", "$0"]].map(([l, v]) => h("div", { class: "card" }, h("span", { class: "eyebrow" }, l), h("b", { class: "price" }, v)))), h("div", { class: "empty" }, h("b", null, "No money yet."))];
 const PAYOUT_COUNTRIES = [["US", "United States"], ["CA", "Canada"], ["GB", "United Kingdom"], ["IE", "Ireland"], ["DE", "Germany"], ["FR", "France"], ["ES", "Spain"], ["IT", "Italy"], ["NL", "Netherlands"], ["SE", "Sweden"], ["PL", "Poland"], ["AU", "Australia"], ["NZ", "New Zealand"], ["JP", "Japan"], ["SG", "Singapore"], ["HK", "Hong Kong"], ["KR", "South Korea"], ["IN", "India"], ["AE", "UAE"], ["BR", "Brazil"], ["MX", "Mexico"]];
 function vPayouts(s){
   const c = me(); const body = h("div", { class: "stack", style: { gap: "28px" } }, h("p", { class: "hint" }, "Loading your balance…"));
   s.append(h("div", { class: "page-title" }, h("h2", null, "Wallet")), body);
+  // Beta: the Wallet is not open. No payout method is collected and no sample one is offered; the page sits blurred under the beta window.
+  if (CONFIG.beta){ s.inert = true; s.setAttribute("aria-hidden", "true"); body.replaceChildren(...drawWalletGhost()); setTimeout(() => openBetaWindow("Your Wallet opens when beta ends. Until then nothing is paid in or out here, and no bank details are needed.", "payouts", "#/chats", "Back to inbox"), 0); return; }
   Payouts.status(c).then(st => drawWallet(body, c, st)).catch(e => body.replaceChildren(h("div", { class: "notice warn" }, h("b", null, "Couldn't load your balance. "), e.message)));
 }
 function drawWallet(body, c, st){
