@@ -537,7 +537,9 @@ function vMatch(m, q){
   const reads = has && !busy ? h("div", { class: "mreads" },
     h("span", { class: "eyebrow" }, read ? "We read it as" : rd.state === "failed" ? "We couldn't read this one. What is it?" : "This site hides its video from us. What is it?"),
     h("div", { class: "chips" }, ...CATS.filter(id => DB.roster().some(c => c.cats.includes(id))).map(id => chip(s.cat === id, TAXONOMY[id].name, () => set({ cat: s.cat === id ? "" : id, styles: [] })))),
-    h("div", { class: "chips" }, ...looks.map(id => chip(s.styles.includes(id), STYLES[id].name, () => toggle(id))))) : null;
+    // the looks belong to the type picked above: they sit indented under it, named after it, and change when it changes
+    h("div", { class: "msub" }, h("span", { class: "eyebrow" }, s.cat ? "Looks in " + TAXONOMY[s.cat].name : "Look", h("small", null, "Pick up to 2")),
+      h("div", { class: "chips" }, ...looks.map(id => chip(s.styles.includes(id), STYLES[id].name, () => toggle(id)))))) : null;
   const shown = films.length || (has && !busy && (s.cat || s.styles.length));
   m.append(h("section", { class: "wrap section mpage" },
     h("div", { class: "mhead" }, h("h1", null, "Start from a video you like"), has ? null : h("p", { class: "lead" }, "Paste a link, upload a file or describe it. We find the films like it and the people who made them.")),

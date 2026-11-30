@@ -62,7 +62,7 @@ Every button is a pill (`border-radius: 999px`). There are two that matter:
 Everything a visitor can press speaks the same language as the buttons.
 
 - **Round controls** (close, add, slide arrows, sound) are white circles with the same ring and shadow as a white button (`--ring`, hover `--ring2`).
-- **Nav items, home tags and chips** are pills, label weight 400. A selected chip is ink with a white label; a selected tag or nav item is a soft grey fill.
+- **Nav items, home tags and chips** are pills, label weight 400. A selected chip is ink with a white label; a selected tag or nav item is a soft grey fill. Where chips are two levels (the match page: type, then looks), the second level sits indented behind a hairline under a label that names the first ("Looks in Business & Brand"), with smaller outlined chips and a soft grey fill when selected. A focused field gets a soft halo, never a dark outline.
 - **Fields** (`.i`) have a 12px radius. A field that sits in a row with a pill button (chat composer, the reference page) is a pill too.
 - **Sign-in** is one column 400px wide: Continue (black) and Google's own button (its white "outline" theme, pill, 40px) are the same width and height. Google's button is drawn by Google and is never restyled or imitated.
 
