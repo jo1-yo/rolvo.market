@@ -20,6 +20,7 @@ Rolvo is in **beta**. Sign-in and accounts are real and shared (Supabase). Proje
 | Sign-in: phone codes | 🟡 Hidden live (`smsCodes: false`); demo shows the code on screen | A paid SMS provider |
 | Accounts in the database | ✅ Live: `market_profiles`, `market_logins`. One email can be a client and a creator | — |
 | Admin: Overview, Clients, Creators | ✅ Live, read from the database; Verify writes to it | Orders, Payments and Trust views still read the browser's own data |
+| Client wallet (Account → Wallet, Add funds) | 🟡 Live as a demo ledger in the browser: no card is charged, labelled as beta | Stripe keys, the payments function deployed, and the wallet tables from PR #22 (`market.sql` Part 5). With those the same page reads the database balance |
 | Chat between client and creator | 🟡 Off during beta (notice shown). The chat itself is browser-only | Messages in the database: PR #22 (draft) |
 | Payments in: card through Stripe (order amount + card fee) | 🟡 Code done, demo mode | Supabase function deployed, Stripe test keys, server-side order amounts |
 | Creator wallet: balance, payout method, withdrawals (Stripe Connect) | 🟡 Demo works; live code written, never run against Stripe | Stripe account with Connect enabled, function deployed, orders in the database |
@@ -34,7 +35,7 @@ Rolvo is in **beta**. Sign-in and accounts are real and shared (Supabase). Proje
 | `@claude` in a PR or issue comment | 🟡 Workflow in place, skips itself | Repo secret `ANTHROPIC_API_KEY` (see [How we work](#how-we-work)). The automatic PR review was removed: with no key it showed a green tick without reading anything |
 | Select showcase (`select/`) | ✅ Live | — |
 
-**Open pull requests (2026-11-30):** #22 (draft: real messages, order forms in chat, client wallet). It conflicts with `main` and needs a rebase.
+**Open pull requests (2026-11-30):** #22 (draft: real messages, order forms in chat, the wallet ledger in the database and paying an order from it). It conflicts with `main` and needs a rebase. The wallet page itself was taken out of it and is live in demo mode.
 
 ## Repo map
 

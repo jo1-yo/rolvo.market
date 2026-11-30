@@ -1036,3 +1036,11 @@ button.chip:hover,label.chip:hover{box-shadow:var(--ring2)}
 .chats.bare .chat-empty{max-width:420px;gap:12px;font-size:15px;line-height:1.5}
 .chats.bare .chat-empty b{font-size:20px;letter-spacing:-.01em}
 .chats.bare .chat-empty .btn{margin-top:10px}
+
+/* v28 · client wallet on the Account page (merchant.js vAccount, pay.js Wallet) */
+.acct-wallet{gap:16px;margin:28px 0 8px}
+.acct-wallet .wcard.main{background:#fff;border:0;box-shadow:var(--ring);border-radius:20px;padding:24px}
+.amts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.amts button{height:52px;border-radius:14px;background:#fff;box-shadow:var(--ring);font-size:17px;font-weight:400;transition:background .15s,color .15s,box-shadow .2s}
+.amts button:hover{box-shadow:var(--ring2)}
+.amts button[aria-pressed="true"]{background:var(--fg);color:#fff;box-shadow:none}
