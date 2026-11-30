@@ -997,6 +997,9 @@ button.chip:hover,label.chip:hover{box-shadow:var(--ring2)}
 .top{opacity:calc(1 - var(--gone,0))}
 .top.away{pointer-events:none}
 .ccard .top{z-index:auto;opacity:1;pointer-events:auto}
+/* The floating search bar leaves and returns with the header, at the same rate. */
+.findbar{opacity:calc(1 - var(--gone,0))}
+.top-away .findbar>a{pointer-events:none}
 
 /* v25 · the window behind "Start from a video you like" (merchant.js openRefWindow) */
 .panel.winp.refp{max-width:560px}
