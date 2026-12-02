@@ -11,7 +11,7 @@ const CONFIG = {
   stripePk: "",             // pk_test_… — card payments through the Stripe Payment Element
   paypalClientId: "",       // PayPal REST app client id (sandbox first)
   beta: true,               // beta testing: a project can be started, but opening its conversation shows a window saying we received it (ui.js openBetaWindow)
-  betaContact: "kh3443@columbia.edu",   // shown in that window: who to email with questions. During beta the team follows up by hand
+  betaContact: "janezzz@stanford.edu",   // shown in that window: who to email with questions. During beta the team follows up by hand
   mcpUrl: "",               // https://mcp.rolvo.market/mcp — Connect to your AI (server/mcp/worker.js). Empty = the page says "Opening soon"
   posthogKey: "phc_vKk3XmaiSEiobL6oZVq8WCGnDnjbuXVoYNyzRHpZYYRW",           // phc_… — PostHog project API key (public). Empty = no analytics: nothing is loaded or sent (analytics.js)
   posthogHost: "https://us.i.posthog.com",   // or https://eu.i.posthog.com for an EU project
@@ -26,7 +26,7 @@ const CONFIG = {
     "daly-hadjtaieb", "bulat-visual", "jcl-aragon", "abdul-okuev", "daniele-zanini",
     "moaz-genidy", "filip-krejci", "t-j-misny",
   ],
-  supportEmail: "janezhang555l@gmail.com",         // shown on the privacy and terms pages; also the support email on Google's consent screen
+  supportEmail: "janezzz@stanford.edu",         // shown on the privacy and terms pages; also the support email on Google's consent screen
 };
 const LIVE = {
   auth: !!(CONFIG.supabaseUrl && CONFIG.supabaseKey),
