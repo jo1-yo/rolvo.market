@@ -41,7 +41,11 @@ function pay(o, amt, label, done){
           btn.onclick = async () => { busy(btn, true, "Processing…"); err.textContent = "";
             const { error, paymentIntent } = await stripe.confirmPayment({ elements: stripeEls, redirect: "if_required" });
             if (error) { err.textContent = error.message; return busy(btn, false, "Pay " + money(total)); }
-            if (paymentIntent && ["succeeded", "processing"].includes(paymentIntent.status)) finish({ method: "card", ref: paymentIntent.id, mode: "live" });
+            // "processing" is not paid yet: the order moves on only once Stripe says "succeeded"
+            let pi = paymentIntent;
+            for (let i = 0; pi && pi.status === "processing" && i < 10; i++){ busy(btn, true, "Waiting for your bank…"); await new Promise(r => setTimeout(r, 2000)); pi = (await stripe.retrievePaymentIntent(clientSecret)).paymentIntent || pi; }
+            if (pi && pi.status === "succeeded") finish({ method: "card", ref: pi.id, mode: "live" });
+            else if (pi && pi.status === "processing") { err.textContent = "Your bank is still processing this payment. Please don't pay again; the order will move on once the payment clears."; busy(btn, true, "Processing…"); }
             else busy(btn, false, "Pay " + money(total)); };
         } catch (e) { mount.replaceChildren(); err.textContent = e.message; }
       } else {
@@ -101,7 +105,28 @@ const Payouts = {
   },
   onRelease(o, amt, type){
     if (!this.live()) return;
-    payApi({ action: "connect_release", orderId: o.id, kind: type === "balance_release" ? "balance" : "deposit", amount: amt, creatorId: o.creatorId }).catch(e => toast("The release didn't reach Stripe: " + e.message));
+    return this.sendRelease({ orderId: o.id, kind: type === "balance_release" ? "balance" : "deposit", amount: amt, creatorId: o.creatorId });
+  },
+  /* A release that didn't reach Stripe is kept in DB.state.failedReleases and sent again on the next visit. The payments
+     function sends each release with the idempotency key release:<order>:<kind>, so a retry can't pay twice. Stripe keeps
+     that key for 24 hours, so older entries are not retried automatically: they stay listed for someone to check by hand. */
+  async sendRelease(r){
+    const q = (DB.state.failedReleases ||= []), same = x => x.orderId === r.orderId && x.kind === r.kind;
+    try {
+      await payApi({ action: "connect_release", orderId: r.orderId, kind: r.kind, amount: r.amount, creatorId: r.creatorId });
+      if (q.some(same)){ DB.state.failedReleases = q.filter(x => !same(x)); DB.save(); }
+      return true;
+    } catch (e) {
+      const old = q.find(same);
+      if (old){ old.error = e.message; old.tries = (old.tries || 1) + 1; } else q.push({ ...r, error: e.message, at: now(), tries: 1 });
+      DB.save(); toast("The release didn't reach Stripe. It will be tried again: " + e.message);
+      return false;
+    }
+  },
+  async retryReleases(){
+    if (!this.live()) return;
+    const fresh = Date.now() - 23 * 3600e3;
+    for (const r of (DB.state.failedReleases || []).filter(x => Date.parse(x.at) > fresh)) await this.sendRelease(r);
   },
 };
 

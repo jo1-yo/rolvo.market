@@ -368,5 +368,7 @@ function bootShared(){
   document.addEventListener("keydown", e => { if (e.key === "Escape") closeSheet(); });
   if (!LIVE.auth || !LIVE.stripe || !LIVE.paypal) document.body.classList.add("demo-mode");
   DB.load(); addEventListener("hashchange", () => { scrollTo(0, 0); render(); }); render();
-  Auth.boot();   // finishes a Google redirect in live mode
+  const booted = Auth.boot();   // finishes a Google redirect in live mode
+  // releases that didn't reach Stripe last time, once the session is known
+  if (typeof Payouts !== "undefined"){ const retry = () => Payouts.retryReleases(); Promise.resolve(booted).then(retry, retry); }
 }
