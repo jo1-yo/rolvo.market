@@ -68,6 +68,46 @@ test("revisions stop at the agreed count", () => {
   assert.equal(o.revisionsUsed, o.terms.revisions);
 });
 
+test("terms out of range are refused and leave the order as it was", () => {
+  const s = loadStore("merchant");
+  const client = s.DB.signIn("buyer@example.com");
+  const o = s.DB.createOrder({ clientId: client.id, creatorId: s.DB.roster()[0].id, title: "Launch film", brief: "", price: 1000 });
+  const good = { price: 1000, depositPct: 30, revisions: 2, durationDays: 10, trialDays: 4 };
+  assert.equal(s.DB.termsProblem(o.terms), "", "the terms a new order starts with are valid");
+  const before = JSON.stringify(o.terms), sent = s.DB.messages(o.id).length;
+  for (const bad of [{ price: -500 }, { price: 0 }, { price: NaN }, { depositPct: 150 }, { depositPct: 0 }, { depositPct: -10 },
+    { revisions: -1 }, { revisions: 11 }, { durationDays: 0 }, { trialDays: 0 }, { trialDays: 11 }, { trialDays: 2.5 }]){
+    assert.notEqual(s.DB.termsProblem({ ...good, ...bad }), "", JSON.stringify(bad));
+    assert.equal(s.DB.proposeTerms(o.id, client.id, { ...good, ...bad }), false, JSON.stringify(bad));
+  }
+  assert.equal(JSON.stringify(o.terms), before);
+  assert.equal(s.DB.messages(o.id).length, sent, "no proposal message for refused terms");
+  assert.equal(s.DB.proposeTerms(o.id, client.id, good), true);
+  assert.equal(o.terms.trialDays, 4);
+  assert.equal(s.DB.proposeTerms(o.id, client.id, { ...good, trialDays: 10 }), true, "first cut on the delivery date is allowed");
+});
+
+test("a 100% deposit completes on final approval with nothing more to pay", () => {
+  const s = loadStore("merchant");
+  const client = s.DB.signIn("buyer@example.com"), creator = s.DB.roster()[0], DB = s.DB;
+  const o = DB.createOrder({ clientId: client.id, creatorId: creator.id, title: "Launch film", brief: "", price: 1000 });
+  assert.equal(DB.proposeTerms(o.id, client.id, { price: 1000, depositPct: 100, revisions: 1, durationDays: 10, trialDays: 4 }), true);
+  DB.acceptTerms(o.id, creator.id);
+  assert.equal(DB.deposit(o), 1000); assert.equal(DB.balance(o), 0);
+  DB.payDeposit(o.id);
+  DB.deliver(o.id, { url: "https://example.com/cut1" }); DB.decide(o.id, "approve");
+  DB.deliver(o.id, { url: "https://example.com/cut2" }); DB.decide(o.id, "approve");
+  assert.equal(o.status, "completed", "no Balance due step for $0");
+  assert.equal(o.escrow.balance, "released");
+  const L = DB.state.ledger;
+  assert.equal(L.filter(t => t.amount === 0).length, 0, "no $0 ledger rows");
+  assert.equal(L.filter(t => t.type === "balance_in" || t.type === "balance_release").length, 0);
+  assert.equal(DB.state.payments.filter(p => p.kind === "balance").length, 0, "no $0 payment");
+  assert.equal(sum(L, t => t.from === client.id && t.to === "escrow"), 1000);
+  assert.equal(Math.round((sum(L, t => t.to === creator.id) + sum(L, t => t.type === "commission")) * 100) / 100, 1000);
+  assert.equal(creator.done, 1);
+});
+
 test("the card fee is grossed up so the order amount arrives whole", () => {
   const { FEES, cardFee } = loadStore();
   for (const amt of [1, 30, 99.5, 600, 1400, 25000]){

@@ -135,7 +135,7 @@ const DB = {
     const c = this.creator(creatorId);
     const r = this.priceRange(c); price = price || c.ask || Math.round((r.lo + r.hi) / 2 / 100) * 100;
     const o = { id: rid("ord"), clientId, creatorId, title, brief, cat, opt, style, price,
-      terms: { price, depositPct: 30, revisions: 3, durationDays: Math.max(1, c.days), trialDays: Math.max(c.days ? 2 : 1, Math.round(c.days * 0.4)), proposedBy: clientId, accepted: { [clientId]: true } },
+      terms: { price, depositPct: 30, revisions: 3, durationDays: Math.max(1, c.days), trialDays: Math.min(Math.max(1, c.days), Math.max(c.days ? 2 : 1, Math.round(c.days * 0.4))), proposedBy: clientId, accepted: { [clientId]: true } },
       status: "negotiating", revisionsUsed: 0, deliveries: [], escrow: { deposit: "none", balance: "none" },
       createdAt: now(), updatedAt: now(), deadline: null, contractAt: null, review: {} };
     this.state.orders.push(o);
@@ -148,11 +148,24 @@ const DB = {
   messages(orderId){ return this.state.messages.filter(m => m.orderId === orderId); },
   send(orderId, from, text){ this.state.messages.push({ id: rid("m"), orderId, from, kind: "text", text, at: now() }); this.touch(this.order(orderId)); this.save(); },
 
+  /* What is wrong with a set of terms, in words for the person proposing them; "" when they can be agreed.
+     The limits are the ones the proposal form shows. A 100% deposit is allowed: the balance is then $0. */
+  termsProblem(t){
+    const whole = n => Number.isInteger(n);
+    if (!t || !whole(t.price) || t.price < 50) return "Price must be a whole number of dollars, $50 or more.";
+    if (!whole(t.depositPct) || t.depositPct < 10 || t.depositPct > 100) return "Deposit must be between 10% and 100%.";
+    if (!whole(t.revisions) || t.revisions < 0 || t.revisions > 10) return "Revisions must be between 0 and 10.";
+    if (!whole(t.durationDays) || t.durationDays < 1) return "Duration must be at least 1 day.";
+    if (!whole(t.trialDays) || t.trialDays < 1 || t.trialDays > t.durationDays) return "The first cut can't be due after the delivery date.";
+    return "";
+  },
+  /* Returns false, and changes nothing, when the terms are out of range. */
   proposeTerms(orderId, by, terms){
-    const o = this.order(orderId); if (o.status !== "negotiating") return;
+    const o = this.order(orderId); if (o.status !== "negotiating") return false;
+    if (this.termsProblem(terms)) return false;
     o.terms = { ...terms, proposedBy: by, accepted: { [by]: true } }; o.price = terms.price;
     this.state.messages.push({ id: rid("m"), orderId, from: by, kind: "terms", terms: clone(o.terms), at: now() });
-    this.touch(o); this.save();
+    this.touch(o); this.save(); return true;
   },
   acceptTerms(orderId, by){
     const o = this.order(orderId); if (o.status !== "negotiating") return;
@@ -205,7 +218,10 @@ const DB = {
         this.sys(orderId, `Pre-review failed. Deposit $${this.deposit(o)} refunded to ${this.nameOf(o.clientId)}. Order closed.`);
       }
     } else if (o.status === "revising"){
-      if (decision === "approve"){ d.status = "approved"; o.status = "final_due"; this.sys(orderId, `Final cut approved. Pay the remaining $${this.balance(o)} to receive the clean master.`); }
+      if (decision === "approve"){ d.status = "approved"; o.status = "final_due";
+        if (this.balance(o) > 0) this.sys(orderId, `Final cut approved. Pay the remaining $${this.balance(o)} to receive the clean master.`);
+        else { this.sys(orderId, "Final cut approved. The deposit covered the full price."); return this.payBalance(orderId); } // nothing left to pay: no payment step
+      }
       else if (decision === "revise"){
         if (o.revisionsUsed >= o.terms.revisions) return;
         d.status = "revise"; o.revisionsUsed += 1;
@@ -217,12 +233,14 @@ const DB = {
   payBalance(orderId, pm = { method: "card", ref: "demo", mode: "demo" }){
     const o = this.order(orderId); if (o.status !== "final_due") return;
     const amt = this.balance(o);
-    this.payment(o, "balance", amt, pm);
-    this.ledger({ orderId, type: "balance_in", amount: amt, from: o.clientId, to: "escrow", method: pm.method });
-    this.release(o, amt, "balance_release");
+    if (amt > 0){ // a 100% deposit leaves a $0 balance: the order completes with no payment and no ledger rows
+      this.payment(o, "balance", amt, pm);
+      this.ledger({ orderId, type: "balance_in", amount: amt, from: o.clientId, to: "escrow", method: pm.method });
+      this.release(o, amt, "balance_release");
+    }
     o.escrow.balance = "released"; o.status = "completed"; o.completedAt = now();
     const c = this.creator(o.creatorId); c.closes.push(o.terms.price); c.done += 1;
-    this.sys(orderId, `Balance $${amt} paid. Clean master unlocked for ${this.nameOf(o.clientId)}. Both sides can now leave a review.`);
+    this.sys(orderId, `${amt > 0 ? `Balance $${amt} paid. ` : ""}Clean master unlocked for ${this.nameOf(o.clientId)}. Both sides can now leave a review.`);
     this.touch(o); this.save();
   },
   release(o, amt, type){

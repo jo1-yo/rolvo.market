@@ -252,7 +252,9 @@ function actionsFor(o, u){
     case "revising": { const n = o.terms.revisions - o.revisionsUsed;
       if (["pending", "passed"].includes(d.status)) r = isC ? { text: `v${d.v} is in. ${n} revision${n === 1 ? "" : "s"} left.`, btns: [{ label: "Review v" + d.v, cls: "primary", onclick: () => reviewSheet(o, u) }] } : { text: `Client is reviewing v${d.v}.`, btns: [] };
       else r = isK ? { text: `Revision ${o.revisionsUsed}/${o.terms.revisions} requested.`, btns: [{ label: "Upload revision", cls: "primary", onclick: () => uploadCut(o, "Revision v" + (o.deliveries.length + 1)) }] } : { text: "Revision in progress.", btns: [] }; break; }
-    case "final_due": r = isC ? { text: "Final approved. The balance unlocks the clean master.", btns: [{ label: "Pay " + money(DB.balance(o)), cls: "primary", onclick: () => pay(o, DB.balance(o), "Balance", pm => DB.payBalance(o.id, pm)) }] } : { text: "Final approved. Waiting for the balance.", btns: [] }; break;
+    case "final_due": r = isC ? { text: "Final approved. The balance unlocks the clean master.", btns: [DB.balance(o) > 0 ? { label: "Pay " + money(DB.balance(o)), cls: "primary", onclick: () => pay(o, DB.balance(o), "Balance", pm => DB.payBalance(o.id, pm)) }
+        // an order agreed at a 100% deposit before a $0 balance completed by itself: nothing to pay
+        : { label: "Unlock clean master", cls: "primary", onclick: () => { DB.payBalance(o.id); render(); } }] } : { text: "Final approved. Waiting for the balance.", btns: [] }; break;
     case "completed": r = o.review[u.id] ? { text: "Done." + (isC ? " The clean master is in the thread." : ""), btns: [] } : { text: "Delivered and paid.", btns: [{ label: "Leave a review", cls: "primary", onclick: () => openSheet([phead("Rate " + DB.nameOf(isC ? o.creatorId : o.clientId)), reviewBox(o, u)]) }] }; break;
     default: r = { text: "Contract ended" + (o.endReason ? ": " + o.endReason : "."), btns: [] };
   }
@@ -323,7 +325,9 @@ function endContract(o, u){
 function proposeTerms(o, u){
   const t = o.terms;
   const f = h("form", { class: "form", onsubmit: e => { e.preventDefault(); const fd = new FormData(f);
-    DB.proposeTerms(o.id, u.id, { price: +fd.get("price"), depositPct: +fd.get("dep"), revisions: +fd.get("rev"), durationDays: +fd.get("dur"), trialDays: +fd.get("trial") }); closeSheet(); render(); } },
+    const terms = { price: +fd.get("price"), depositPct: +fd.get("dep"), revisions: +fd.get("rev"), durationDays: +fd.get("dur"), trialDays: +fd.get("trial") };
+    const bad = DB.termsProblem(terms); if (bad) return toast(bad);
+    DB.proposeTerms(o.id, u.id, terms); closeSheet(); render(); } },
     h("div", { class: "row2" }, field("Price (USD)", h("input", { class: "i", name: "price", type: "number", min: "50", step: "50", value: t.price, required: true })), field("Deposit %", h("input", { class: "i", name: "dep", type: "number", min: "10", max: "100", step: "5", value: t.depositPct, required: true }))),
     h("div", { class: "row3" }, field("Revisions", h("input", { class: "i", name: "rev", type: "number", min: "0", max: "10", value: t.revisions, required: true }), "0 for large commercial jobs"), field("Duration (days)", h("input", { class: "i", name: "dur", type: "number", min: "1", value: t.durationDays, required: true })), field("First cut in (days)", h("input", { class: "i", name: "trial", type: "number", min: "1", value: t.trialDays, required: true }))),
     h("p", { class: "hint" }, "A new proposal resets acceptance; the other side has to accept this version."),
