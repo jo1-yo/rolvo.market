@@ -275,7 +275,9 @@ const DB = {
     const o = this.order(orderId); if (o.status !== "completed" || o.review[by]) return;
     o.review[by] = { stars, text, at: now() };
     this.state.reviews.push({ id: rid("rv"), orderId, from: by, to: by === o.clientId ? o.creatorId : o.clientId, stars, text, at: now() });
-    if (by === o.clientId){ const c = this.creator(o.creatorId); const n = c.done; c.rating = Math.round(((c.rating * (n - 1)) + stars) / n * 10) / 10; }
+    // the average is over reviews received, not completed orders: a completed order with no review counts for nothing
+    if (by === o.clientId){ const c = this.creator(o.creatorId); const n = this.reviewsFor(o.creatorId).length; // includes this one
+      c.rating = Math.round(((n > 1 ? c.rating * (n - 1) : 0) + stars) / n * 10) / 10; }
     this.touch(o); this.save();
   },
   reviewsFor(uid){ return this.state.reviews.filter(r => r.to === uid); },
