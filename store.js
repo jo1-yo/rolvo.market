@@ -158,8 +158,7 @@ const DB = {
     const o = this.order(orderId); if (o.status !== "negotiating") return;
     o.terms.accepted[by] = true;
     if (o.terms.accepted[o.clientId] && o.terms.accepted[o.creatorId]){
-      o.status = "agreed"; o.contractAt = now();
-      o.deadline = new Date(Date.now() + o.terms.durationDays * 864e5).toISOString();
+      o.status = "agreed"; o.contractAt = now(); // the delivery clock starts at the paid deposit (payDeposit), not here
       const c = this.creator(o.creatorId); c.quotes.push(o.terms.price); // every opened order enters the creator's asking record, win or lose
       this.sys(orderId, `Contract generated. ${this.nameOf(o.clientId)} pays the ${o.terms.depositPct}% deposit to open the order.`);
     }
@@ -175,6 +174,7 @@ const DB = {
   payDeposit(orderId, pm = { method: "card", ref: "demo", mode: "demo" }){
     const o = this.order(orderId); if (o.status !== "agreed") return;
     o.status = "in_production"; o.escrow.deposit = "held";
+    o.depositAt = now(); o.deadline = this.dueFrom(o, o.terms.durationDays);
     this.payment(o, "deposit", this.deposit(o), pm);
     this.ledger({ orderId, type: "deposit_in", amount: this.deposit(o), from: o.clientId, to: "escrow", method: pm.method });
     this.sys(orderId, `Deposit $${this.deposit(o)} received and held by Rolvo. ${this.nameOf(o.creatorId)} can start. First cut due in ${o.terms.trialDays} days.`);
@@ -190,6 +190,9 @@ const DB = {
     this.touch(o); this.save(); return d;
   },
   latest(o){ return o.deliveries[o.deliveries.length - 1]; },
+  /* days counted from the paid deposit; orders paid before depositAt was recorded fall back to the contract time */
+  dueFrom(o, days){ const t = o.depositAt || o.contractAt; return t ? new Date(Date.parse(t) + days * 864e5).toISOString() : null; },
+  firstCutDue(o){ return this.dueFrom(o, o.terms.trialDays); },
   decide(orderId, decision, feedback){
     const o = this.order(orderId); const d = this.latest(o); if (!d || !["pending", "passed"].includes(d.status)) return;
     d.feedback = feedback || "";
