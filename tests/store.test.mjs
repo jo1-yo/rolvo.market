@@ -49,6 +49,19 @@ test("a completed order: every dollar the client paid is accounted for", () => {
   assert.equal(DB.wallet(creator.id).available, toCreator);
 });
 
+test("first-cut and delivery dates count from the paid deposit, not from agreeing", () => {
+  const { DB, o } = agreedOrder(2000);
+  assert.equal(o.deadline, null, "no due date before the deposit is paid");
+  o.contractAt = new Date(Date.now() - 10 * 864e5).toISOString(); // the client pays ten days after agreeing
+  DB.payDeposit(o.id);
+  assert.ok(o.depositAt, "payDeposit stamps the order");
+  const paid = Date.parse(o.depositAt);
+  assert.ok(Math.abs(paid - Date.now()) < 5000);
+  assert.equal(Date.parse(o.deadline) - paid, o.terms.durationDays * 864e5);
+  assert.equal(Date.parse(DB.firstCutDue(o)) - paid, o.terms.trialDays * 864e5);
+  assert.ok(Date.parse(DB.firstCutDue(o)) > Date.now(), "the creator gets the full first-cut window");
+});
+
 test("a failed first cut refunds the whole deposit and pays nobody", () => {
   const { DB, creator, client, o } = agreedOrder(1000);
   DB.payDeposit(o.id);
