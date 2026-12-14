@@ -228,9 +228,12 @@ const drawWalletGhost = () => [h("div", { class: "stats" }, ...[["Available", "$
 const PAYOUT_COUNTRIES = [["US", "United States"], ["CA", "Canada"], ["GB", "United Kingdom"], ["IE", "Ireland"], ["DE", "Germany"], ["FR", "France"], ["ES", "Spain"], ["IT", "Italy"], ["NL", "Netherlands"], ["SE", "Sweden"], ["PL", "Poland"], ["AU", "Australia"], ["NZ", "New Zealand"], ["JP", "Japan"], ["SG", "Singapore"], ["HK", "Hong Kong"], ["KR", "South Korea"], ["IN", "India"], ["AE", "UAE"], ["BR", "Brazil"], ["MX", "Mexico"]];
 function vPayouts(s){
   const c = me(); const body = h("div", { class: "stack", style: { gap: "28px" } }, h("p", { class: "hint" }, "Loading your balance…"));
-  s.append(h("div", { class: "page-title" }, h("h2", null, "Wallet")), body);
+  const rolvo = h("div", { class: "stack acct-wallet" }, h("p", { class: "hint" }, "Loading your wallet…"));
+  s.append(h("div", { class: "page-title" }, h("h2", null, "Wallet")), rolvo, body);
   // Beta: the Wallet is not open. No payout method is collected and no sample one is offered; the page sits blurred under the beta window.
   if (CONFIG.beta){ s.inert = true; s.setAttribute("aria-hidden", "true"); body.replaceChildren(...drawWalletGhost()); setTimeout(() => openBetaWindow("Your Wallet opens when beta ends. Until then nothing is paid in or out here, and no bank details are needed.", "payouts", "#/chats", "Back to inbox"), 0); return; }
+  // With the wallet in the database, earnings arrive there and are withdrawn from there: the browser ledger below would only show zeros.
+  Wallet.panel(rolvo, "creator").then(w => { if (w && !Wallet.local) body.remove(); });
   Payouts.status(c).then(st => drawWallet(body, c, st)).catch(e => body.replaceChildren(h("div", { class: "notice warn" }, h("b", null, "Couldn't load your balance. "), e.message)));
 }
 function drawWallet(body, c, st){

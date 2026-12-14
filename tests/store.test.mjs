@@ -88,3 +88,11 @@ test("the admin console opens only for an account that is already an admin", () 
   const { DB } = loadStore("admin", { adminEmails: ["team@rolvo.demo"] });
   assert.equal(DB.signIn("stranger@example.com"), null);
 });
+
+test("the platform fee covers what a creator's payout costs Rolvo at the smallest withdrawal", () => {
+  const { FEES } = loadStore();
+  // Stripe Connect, per creator paid in a month: $2 for the active account + 0.25% + $0.25 for the payout.
+  const payoutCost = amt => 2 + amt * 0.0025 + 0.25;
+  const gross = FEES.minPayout / (1 - FEES.commission);   // what clients released for the creator to have minPayout
+  assert.ok(gross * FEES.commission >= payoutCost(FEES.minPayout), `fee ${(gross * FEES.commission).toFixed(2)} vs cost ${payoutCost(FEES.minPayout).toFixed(2)}`);
+});

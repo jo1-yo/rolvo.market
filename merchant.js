@@ -28,7 +28,7 @@ function header(){
 /* Creators, messages and search results are for signed-in clients. */
 const MATCH_SIGNIN = { title: "Sign in to search", sub: "Show us a video you like, or describe one, and we find the people who make it." };
 const CREATORS_SIGNIN = { title: "Sign in to see creators", sub: "Profiles, rates and messages are for signed-in clients." };
-const GATED = ["creators", "creator", "search", "match", "chats", "chat", "orders", "favourites", "account", "onboarding"];
+const GATED = ["creators", "creator", "search", "match", "chats", "chat", "orders", "favourites", "account", "onboarding", "wallet"];
 let LASTOK = "#/";
 const gatedHash = hash => GATED.includes((hash || "").replace(/^#\/?/, "").split(/[/?]/)[0]);
 function askSignIn(target){ const v = target.replace(/^#\/?/, "").split(/[/?]/)[0]; openSignIn(() => { if (location.hash === target) render(); else go(target); }, ["creators", "creator", "search"].includes(v) ? CREATORS_SIGNIN : v === "match" ? MATCH_SIGNIN : null); }
@@ -58,6 +58,7 @@ function render(){
   else if (v === "favourites") vFavs(m, r.q);
   else if (v === "order") return go("#/chat/" + r.parts[1]);
   else if (v === "account") vAccount(m);
+  else if (v === "wallet") vWallet(m);
   else return go("#/");
   if (!["onboarding", "chats", "chat"].includes(v)) m.append(footer());
   const as = $("#assist"); if (as) as.hidden = ["onboarding", "chats", "chat"].includes(v);
@@ -408,11 +409,17 @@ function startProject(c){
   if (!u.onboarded && !whoSkipped) return whoStep(c);
   if (MATCHCUR && route().parts[0] === "match"){ const r = MATCHCUR;   // started from a matched film: the reference and its tags go into the brief
     p.brief = "Reference: " + (r.u || r.file + " (I'll send the file in chat)") + "\n" + (p.brief || p.goal || ""); if (r.cat) p.cat = r.cat; if (r.styles.length) p.styles = r.styles; }
-  const f = h("form", { class: "form", onsubmit: e => { e.preventDefault(); const fd = new FormData(f);
+  const f = h("form", { class: "form", onsubmit: async e => { e.preventDefault(); const fd = new FormData(f), btn = f.querySelector("[type=submit]");
+    const job = { clientId: u.id, creatorId: c.id, title: fd.get("title").trim(), brief: fd.get("brief").trim(), cat: fd.get("cat") || null, opt: p.opt || null, style: fd.get("style") || null, price: Number(fd.get("price")) || c.ask, link: cleanUrl(fd.get("link")) || null };
+    if (String(fd.get("link") || "").trim() && !job.link) return toast("The product link doesn't look like a web address.");
+    // Live, the chat is made in the database so the creator sees it on their own device; otherwise it stays in this browser.
     track("project_started", { creator: c.id });
-    const o = DB.createOrder({ clientId: u.id, creatorId: c.id, title: fd.get("title").trim(), brief: fd.get("brief").trim(), cat: fd.get("cat") || null, opt: p.opt || null, style: fd.get("style") || null, price: Number(fd.get("price")) || c.ask });
+    let o; btn.disabled = true;
+    try { o = await Chat.open(c, job); } catch (err) { btn.disabled = false; return toast("Couldn't open the chat. " + err.message); }
+    o ||= DB.createOrder(job);
     AFTER.set(null); closeSheet(); go("#/chat/" + o.id); } },
     field("Project name", h("input", { class: "i", name: "title", required: true, maxlength: "60", placeholder: "e.g. Lumen cold brew · launch film" })),
+    field("Product link", h("input", { class: "i", name: "link", inputmode: "url", autocomplete: "off", maxlength: "500", placeholder: "https://yourstore.com/product", value: p.website || "" }), "what the film is for · optional"),
     field("The job", h("textarea", { class: "i", name: "brief", required: true, placeholder: "Deliverables, length, ratios, where it runs, deadline, references", value: p.brief || p.goal || "" })),
     h("div", { class: "row3" },
       field("Category", h("select", { class: "i", name: "cat" }, h("option", { value: "" }, "—"), ...CATS.map(id => h("option", { value: id, selected: p.cat === id }, TAXONOMY[id].name)))),
@@ -557,7 +564,7 @@ function vOnboarding(m){
   const u = me(); if (!u) return requireAuth(() => render());
   const p = u.profile || {}; W.step ??= 0; scrollTo(0, 0);
   // someone who answered the questions window already told us what they make and which films they like: only who-you-are and budget are left
-  const shown = TASTE.get() && p.cat ? [0, 4] : W.describe ? [0, 1, 4] : [0, 1, 2, 3, 4]; const total = shown.length; const n = shown.indexOf(W.step) + 1;
+  const shown = TASTE.get() && p.cat ? [0, 4, 5] : W.describe ? [0, 1, 4, 5] : [0, 1, 2, 3, 4, 5]; /* 5 = add funds, optional */ const total = shown.length; const n = shown.indexOf(W.step) + 1;
   const page = h("div", { class: "win-body" });
   m.append(h("div", { class: "flow-page" }, h("section", { class: "win", "aria-label": "Onboarding" },
     h("div", { class: "win-bar" }, h("b", null, "Getting started"), h("span", null, `Question ${n} of ${total}`),
@@ -622,15 +629,27 @@ function vOnboarding(m){
   if (W.step === 4){
     const f = h("form", { class: "form", onsubmit: e => { e.preventDefault(); const o = Object.fromEntries(new FormData(f));
       DB.saveClientProfile(u.id, { cat: W.cat || p.cat || null, opt: W.opt || p.opt || null, styles: W.styles || p.styles || [], budget: o.budget, cadence: o.cadence, deadline: o.deadline, brief: o.brief.trim(), industry: o.industry.trim() }, true);
-      const after = AFTER.get(); W = {}; toast(u.verified ? "You're verified. Welcome." : "Thanks. We'll verify your company before the first contract.");
-      if (after && after.type === "hire"){ const c = DB.creator(after.creatorId); go("#/creator/" + c.id); setTimeout(() => startProject(c), 50); } else go("#/?tab=rec"); } },
+      W.step = 5; render(); } },
       h("div", { class: "row2" }, field("Budget per film", h("select", { class: "i", name: "budget" }, ...[["0-800", "Under $800"], ["800-2000", "$800–2,000"], ["2000-5000", "$2,000–5,000"], ["5000-20000", "$5,000–20,000"], ["20000-999999", "$20,000+"]].map(([v, l]) => h("option", { value: v, selected: p.budget === v }, l)))), field("How often", h("select", { class: "i", name: "cadence" }, ...[["once", "One film"], ["monthly", "A few every month"], ["ongoing", "Ongoing, volume"]].map(([v, l]) => h("option", { value: v, selected: p.cadence === v }, l))))),
       h("div", { class: "row2" }, field("Industry", h("input", { class: "i", name: "industry", value: p.industry || "", placeholder: "Specialty coffee, fintech, mobile games" })), field("Needed by", h("input", { class: "i", name: "deadline", type: "date", value: p.deadline || "" }))),
       field("The job, in your words", h("textarea", { class: "i", name: "brief", value: W.text || p.brief || "", placeholder: "Deliverables, length, where it runs, references" })),
-      h("div", null, h("button", { class: "btn primary big", type: "submit" }, AFTER.get() && AFTER.get().type === "hire" ? "Finish and open the chat" : "See matching creators")));
+      h("div", null, h("button", { class: "btn primary big", type: "submit" }, "Continue")));
     head("Budget and timing.", "Creators quote against this. A clear range gets faster, better replies.", Voice.button(f, VQ5, "Last part. Budget and timing."));
     page.append(f);
   }
+  if (W.step === 5){   // optional: put money in the wallet now, so hiring later is one tap. The answers are already saved.
+    const finish = added => { const after = AFTER.get(); W = {}; if (!added) toast("You can add funds any time under Account → Wallet.");
+      if (after && after.type === "hire"){ const c = DB.creator(after.creatorId); go("#/creator/" + c.id); setTimeout(() => startProject(c), 50); } else go("#/?tab=rec"); };
+    head("Add funds to your wallet.", "Optional. " + Wallet.buys(1000) + " Pay each one from your balance in one tap.");
+    page.append(h("div", { class: "row" }, h("button", { class: "btn primary big", onclick: () => Wallet.sheet(() => finish(true)) }, "Add funds"), h("button", { class: "btn big", onclick: () => finish(false) }, "Skip for now")),
+      h("p", { class: "hint" }, "Unspent funds stay in your Rolvo Wallet. You can also pay by card or PayPal per order."));
+  }
+}
+
+function vWallet(m){
+  const body = h("div", { class: "stack acct-wallet" }, h("p", { class: "hint" }, "Loading your wallet…"));
+  m.append(h("section", { class: "wrap section narrow" }, h("h1", { class: "pname" }, "Wallet"), body));
+  Wallet.panel(body, "client");
 }
 
 function vAccount(m){
@@ -642,14 +661,7 @@ function vAccount(m){
     ["Budget", budget ? money(budget[0]) + "–" + (budget[1] > 500000 ? "∞" : money(budget[1])) : ""], ["Verification", u.verified ? "Verified" : u.onboarded ? "In review" : ""]].filter(r => r[1]);
   // Wallet: the balance, Add funds and what went in and out, on the account page itself. Demo funds until payments are connected (pay.js Wallet).
   const wallet = h("div", { class: "stack acct-wallet", id: "wallet" }, h("p", { class: "hint" }, "Loading your wallet…"));
-  const drawW = w => { const tag = Wallet.tag(w.mode);
-    wallet.replaceChildren(...[
-      h("div", { class: "wcard main" }, h("span", { class: "eyebrow" }, tag ? "Wallet · " + tag.toLowerCase() + " balance" : "Wallet"), h("b", { class: "wnum" }, money(w.balance)),
-        h("div", null, h("button", { class: "btn primary", onclick: () => Wallet.sheet(drawW) }, "Add funds")),
-        h("span", { class: "hint" }, w.mode === "demo" ? "Rolvo is in beta testing: payments aren't connected yet, so no real money is added or spent." : Wallet.buys(1000))),
-      w.rows.length ? h("div", { class: "tbl" }, h("table", null, h("thead", null, h("tr", null, h("th", null, "When"), h("th", null, "What"), h("th", { style: { textAlign: "right" } }, "Amount"))),
-        h("tbody", null, ...w.rows.map(r => h("tr", null, h("td", null, when(r.created_at)), h("td", null, r.kind === "topup" ? (r.method === "demo" ? "Demo funds" : "Added funds") : r.kind === "refund" ? "Refund" : (r.note || "Order")), h("td", { class: "num" + (r.amount > 0 ? " ok" : "") }, (r.amount > 0 ? "+" : "−") + money(Math.abs(r.amount)))))))) : null].filter(Boolean)); };
-  Wallet.load().then(drawW, e => wallet.replaceChildren(h("div", { class: "notice warn" }, h("b", null, "Couldn't load your wallet. "), e.message)));
+  Wallet.panel(wallet, "client");
   m.append(h("section", { class: "wrap section narrow" }, h("h1", { class: "pname" }, "Account"),
     wallet,
     h("dl", { class: "acct" }, ...rows.map(([k, v, note]) => h("div", null, h("dt", null, k), h("dd", null, v, note ? h("small", null, note) : null)))),
@@ -657,7 +669,7 @@ function vAccount(m){
 }
 
 /* one line above everything: the beta is open. It scrolls away with the page. */
-$("#app").prepend(h("div", { class: "newsbar" }, h("b", null, "Rolvo beta is live"), h("span", null, "No transaction fees for clients"),
+$("#app").prepend(h("div", { class: "newsbar" }, h("b", null, "Rolvo is open"), h("span", null, "No subscription. Clients pay no platform fee"),
   h("button", { class: "btn small", type: "button", onclick: () => TASTE.get() ? openRecommended() : openTaste() }, "Get started")));
 bootShared();
 mountAssist();

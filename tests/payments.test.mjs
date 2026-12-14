@@ -73,7 +73,7 @@ test("a release looks the creator up on the creator side of the account", async 
   const r = await f.post({ action: "connect_release", orderId: "ord_a", kind: "deposit", amount: 600, creatorId: "c_abc" }, { authorization: "Bearer x" });
   assert.deepEqual(r, { status: 200, body: { id: "tr_1" } });
   const sent = new URLSearchParams(f.calls.find(c => c.url.includes("transfers")).init.body);
-  assert.equal(sent.get("amount"), "59400", "$600 minus 1% commission, in cents");
+  assert.equal(sent.get("amount"), "54000", "$600 minus 10% commission, in cents");
   assert.equal(sent.get("destination"), "acct_1");
 });
 
@@ -91,5 +91,45 @@ test("the function charges exactly what the site shows (FEES in store.js = the f
   const f = loadPayments(BASE);
   for (const amt of [1, 30, 600, 1400, 25000])
     assert.equal(f.get("withCardFee")(amt), Math.round((amt + cardFee(amt)) * 100), `card charge for a $${amt} order`);
-  assert.equal(f.get("num")("COMMISSION_PCT", 1), FEES.commission * 100);
+  assert.equal(f.get("num")("COMMISSION_PCT", 10), FEES.commission * 100);
+});
+
+/* ---------- wallet top-ups ---------- */
+const WHO = [["/auth/v1/user", () => ({ id: "u1" })], ["market_profiles", () => [{ id: "u1", role: "client", is_creator: false, stripe_account: null }]]];
+const topupEvent = (o = {}) => JSON.stringify({ type: "payment_intent.succeeded", data: { object: { id: "pi_w1", amount: 10330, amount_received: 10330, livemode: false, metadata: { kind: "wallet_topup", user_id: "u1", wallet_amount: "100" }, ...o } } });
+
+test("wallet top-up: the payer is charged the amount plus the card fee, and the amount is written on the payment", async () => {
+  const f = loadPayments(BASE, [...WHO, ["stripe.com/v1/payment_intents", () => ({ id: "pi_w1", client_secret: "cs" })]]);
+  const r = await f.post({ action: "wallet_topup", amount: 100 }, { authorization: "Bearer x" });
+  assert.deepEqual(r, { status: 200, body: { clientSecret: "cs", id: "pi_w1" } });
+  const sent = new URLSearchParams(f.calls.find(c => c.url.includes("payment_intents")).init.body);
+  assert.equal(sent.get("amount"), "10330", "$100 + 2.9% + $0.30, grossed up");
+  assert.equal(sent.get("metadata[wallet_amount]"), "100"); assert.equal(sent.get("metadata[user_id]"), "u1");
+});
+
+test("wallet top-up: needs a session, stays inside the limits, and live keys need WALLET_LIVE", async () => {
+  const anon = loadPayments(BASE, [["/auth/v1/user", () => new Response("{}", { status: 401 })]]);
+  assert.equal((await anon.post({ action: "wallet_topup", amount: 100 })).status, 400);
+  const f = loadPayments(BASE, WHO);
+  for (const amount of [0, 9, 20001, "x"]) assert.equal((await f.post({ action: "wallet_topup", amount }, { authorization: "Bearer x" })).status, 400, String(amount));
+  const live = loadPayments({ ...BASE, STRIPE_SECRET_KEY: "sk_live_x" }, WHO);
+  const no = await live.post({ action: "wallet_topup", amount: 100 }, { authorization: "Bearer x" });
+  assert.equal(no.status, 400); assert.match(no.body.error, /WALLET_LIVE/);
+  const on = loadPayments({ ...BASE, STRIPE_SECRET_KEY: "sk_live_x", WALLET_LIVE: "true" }, [...WHO, ["stripe.com/v1/payment_intents", () => ({ id: "pi_w2", client_secret: "cs" })]]);
+  assert.equal((await on.post({ action: "wallet_topup", amount: 100 }, { authorization: "Bearer x" })).status, 200);
+  // order payments still refuse live keys
+  assert.equal((await on.post({ action: "stripe_intent", orderId: "ord_a", kind: "deposit", amount: 600 })).status, 400);
+});
+
+test("wallet webhook: credits what was paid for, in the payment's own mode, and never more than Stripe collected", async () => {
+  const rows = [];
+  const mk = env => loadPayments({ ...BASE, STRIPE_WEBHOOK_SECRET: "whsec_test", ...env }, [["market_wallet_ledger", (u, init) => { rows.push(JSON.parse(init.body)); return [{}]; }]]);
+  const send = async (f, ev) => f.post(ev, { "stripe-signature": await stripeSignature(ev, "whsec_test") });
+  assert.equal((await send(mk(), topupEvent())).status, 200);
+  assert.deepEqual(rows.pop(), { user_id: "u1", amount: 100, kind: "topup", mode: "test", method: "card", ref: "pi_w1", note: "Added funds" });
+  // a live payment is refused until the switch is on, then written as live
+  assert.equal((await send(mk(), topupEvent({ livemode: true }))).status, 400); assert.equal(rows.length, 0);
+  assert.equal((await send(mk({ WALLET_LIVE: "true" }), topupEvent({ livemode: true }))).status, 200); assert.equal(rows.pop().mode, "live");
+  // $100 claimed, $50 collected: nothing is credited
+  assert.equal((await send(mk(), topupEvent({ amount: 5000, amount_received: 5000 }))).status, 400); assert.equal(rows.length, 0);
 });

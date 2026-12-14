@@ -5,10 +5,11 @@
 const KEY = "pfm.v3";   // v3: real crawled creators replace the fictional roster
 /* Money rules. Change the numbers here only; terms/ and the README quote them, and the payments function mirrors them. */
 const FEES = {
-  commission: 0.01,        // Rolvo's take on each release to the creator
+  commission: 0.10,        // Rolvo's take on each release to the creator. 10%: covers Stripe's payout costs ($2 per paid creator per month + 0.25% + $0.25 per payout) from $25 a month per creator
   card: [0.029, 0.30],     // the processor's card fee, added on top of what the client pays so the order price arrives whole
   instant: 0.01,           // creator's fee for an instant payout to a debit card; standard withdrawals are free
-  minPayout: 5,
+  minPayout: 25,           // smallest withdrawal: 10% of $25 is more than what one payout costs Rolvo, so no withdrawal loses money
+  topup: [10, 20000],      // smallest and largest wallet top-up, in dollars. Under $10 the fixed 30 cents is too large a share
 };
 const COMMISSION = FEES.commission;
 const cents = n => Math.round(n * 100) / 100;
@@ -131,16 +132,17 @@ const DB = {
   isFav(uid, key){ return this.favs(uid).includes(key); },
   toggleFav(uid, key){ const all = this.state.favs || (this.state.favs = {}); const l = all[uid] || (all[uid] = []); const i = l.indexOf(key); if (i < 0) l.unshift(key); else l.splice(i, 1); this.save(); return i < 0; },
   ordersFor(uid){ return this.state.orders.filter(o => o.clientId === uid || o.creatorId === uid).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)); },
-  createOrder({clientId, creatorId, title, brief, cat, opt, style, price}){
+  createOrder({clientId, creatorId, title, brief, cat, opt, style, price, link}){
     const c = this.creator(creatorId);
     const r = this.priceRange(c); price = price || c.ask || Math.round((r.lo + r.hi) / 2 / 100) * 100;
-    const o = { id: rid("ord"), clientId, creatorId, title, brief, cat, opt, style, price,
+    const o = { id: rid("ord"), clientId, creatorId, title, brief, cat, opt, style, price, link: link || null,
       terms: { price, depositPct: 30, revisions: 3, durationDays: Math.max(1, c.days), trialDays: Math.max(c.days ? 2 : 1, Math.round(c.days * 0.4)), proposedBy: clientId, accepted: { [clientId]: true } },
       status: "negotiating", revisionsUsed: 0, deliveries: [], escrow: { deposit: "none", balance: "none" },
       createdAt: now(), updatedAt: now(), deadline: null, contractAt: null, review: {} };
     this.state.orders.push(o);
     this.sys(o.id, `${this.nameOf(clientId)} opened a project with ${c.name}. Agree on terms in chat to start the order.`);
-    if (c.real && !c.claimed) this.sys(o.id, `${c.name} isn't on Rolvo yet. We've sent them your brief and an invite through ${c.source}; this chat goes live when they claim their profile.`);
+    if (c.real && !c.claimed) this.sys(o.id, typeof LIVE !== "undefined" && LIVE.auth ? `${c.name} isn't on Rolvo yet.`   // live, nothing is sent from a chat that only exists in this browser, so don't say it was
+      : `${c.name} isn't on Rolvo yet. We've sent them your brief and an invite through ${c.source}; this chat goes live when they claim their profile.`);
     this.save(); return o;
   },
   touch(o){ o.updatedAt = now(); },
