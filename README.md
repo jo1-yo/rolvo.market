@@ -5,12 +5,12 @@ A marketplace for AI filmmakers. Clients find the person who made a film they li
 - **Live:** https://rolvo.market/ · [creator site](https://rolvo.market/creator/) · [admin](https://rolvo.market/admin/) (GitHub Pages from `main`, no build step; every push to `main` deploys)
 - **Addresses:** the market is the root of this repo and is served at `rolvo.market` (the `CNAME` file; domain and DNS are at Cloudflare, HTTPS enforced). Old `/market/…` links forward to the root. Every path in the code is relative, so the address lives only in DNS, the Pages custom domain and the allowed URLs in Google and Supabase.
 - **Names:** the product is **Rolvo** and the repo is `rolvo.market`. It was called Promptflix first, and a few internal names were kept on purpose: the Cloudflare Worker `promptflix`, the `pfm.*` storage keys and the ledger account `"promptflix"`. Don't rename them in passing.
-- **Last brought up to date:** 2026-11-28.
+- **Last brought up to date:** 2026-12-13.
 - **For coding agents:** read [`AGENTS.md`](AGENTS.md) first. It lists the rules and the traps.
 
 ## Status at a glance
 
-Rolvo is in **beta**. Sign-in and accounts are real and shared (Supabase). Projects, orders, favourites and money still live in each visitor's browser, and nothing real is charged. While `beta: true` in `config.js`, a client can start a project, but its conversation is blurred under a window saying the team received it and will be in touch.
+Beta ended on 2026-12-13 (`beta: false` in `config.js`): the chat and the wallet are open. Sign-in and accounts are real and shared (Supabase). Signed in on the live site, a conversation, its order forms and both wallets live in the database, so the client and the creator see the same thing on their own devices. Money is in **demo mode** until Stripe keys are set (see [Turning on chat and real top-ups](#turning-on-chat-and-real-top-ups)). The older order flow (deposit, first cut, revisions, balance) still lives in each browser and is used only for conversations that are not in the database.
 
 | Piece | State | What's missing (details in [What's not done](#whats-not-done)) |
 | --- | --- | --- |
@@ -20,11 +20,11 @@ Rolvo is in **beta**. Sign-in and accounts are real and shared (Supabase). Proje
 | Sign-in: phone codes | 🟡 Hidden live (`smsCodes: false`); demo shows the code on screen | A paid SMS provider |
 | Accounts in the database | ✅ Live: `market_profiles`, `market_logins`. One email can be a client and a creator | — |
 | Admin: Overview, Clients, Creators | ✅ Live, read from the database; Verify writes to it | Orders, Payments and Trust views still read the browser's own data |
-| Client wallet (Account → Wallet, Add funds) | 🟡 Live as a demo ledger in the browser: no card is charged, labelled as beta | Stripe keys, the payments function deployed, and the wallet tables from PR #22 (`market.sql` Part 5). With those the same page reads the database balance |
-| Chat between client and creator | 🟡 Off during beta (notice shown). The chat itself is browser-only | Messages in the database: PR #22 (draft) |
+| Wallet, both sides (client: Account → Wallet; creator: Wallet) | 🟡 Code done. Add funds, pay an order form, release to the creator minus the 10% fee, creator requests a withdrawal. Runs as a demo ledger until the SQL below is run and Stripe is connected | Run `market.sql` (Parts 5 and 6) in Supabase; Stripe keys; the payments function deployed; `wallet_mode` set to `test` or `live`. Parts 5 and 6 have not been run against a real Postgres |
+| Chat between client and creator | 🟡 Open. In the database with Realtime when both are signed in (`chat.js`, `market.sql` Part 3): text, links, a product-link card, order forms. Clicked through with a stand-in database client, not yet with two real accounts on the live project | Run the current `market.sql`; an admin confirms each claimed creator profile (Admin → Creators) before client messages reach it; email notice for a new message |
 | Payments in: card through Stripe (order amount + card fee) | 🟡 Code done, demo mode | Supabase function deployed, Stripe test keys, server-side order amounts |
 | Creator wallet: balance, payout method, withdrawals (Stripe Connect) | 🟡 Demo works; live code written, never run against Stripe | Stripe account with Connect enabled, function deployed, orders in the database |
-| Escrow, revisions, contract breaks | 🟡 Working in the browser ledger, behind the beta notice | Real money movement and creator payouts |
+| Escrow, revisions, contract breaks | 🟡 Working in the browser ledger, for browser-only conversations | Database conversations use order forms and release instead; deliveries for them are not built |
 | Match a reference (client `#/match`, "Start from a video you like") | ✅ Live. Takes a link, a file or a sentence; needs an account | Other sites' videos can't be read; category guess is rough; phone speed untested |
 | Favourites and Orders pages (client) | ✅ Live | Saved in the browser only; they don't follow an account to another device |
 | Creators: 418 in the data, 362 shown (those with a film or a cover image), 20 featured first | ✅ Live, all unclaimed | Outreach. "Copy invite" copies a message; Rolvo sends no email |
@@ -35,7 +35,7 @@ Rolvo is in **beta**. Sign-in and accounts are real and shared (Supabase). Proje
 | `@claude` in a PR or issue comment | 🟡 Workflow in place, skips itself | Repo secret `ANTHROPIC_API_KEY` (see [How we work](#how-we-work)). The automatic PR review was removed: with no key it showed a green tick without reading anything |
 | Select showcase (`select/`) | ✅ Live | — |
 
-**Open pull requests (2026-11-30):** #22 (draft: real messages, order forms in chat, the wallet ledger in the database and paying an order from it). It conflicts with `main` and needs a rebase. The wallet page itself was taken out of it and is live in demo mode.
+**Open pull requests (2026-12-13):** this session's branch `session-1213` carries what was draft #22 (database chat, order forms, wallet) merged onto `main`, plus beta off, product links, the two-sided wallet, release and the 10% fee; #22 can be closed once it merges. #53 to #56 are small fixes to the browser order flow and are independent.
 
 ## Repo map
 
@@ -118,7 +118,7 @@ Rolvo is in **beta**. Sign-in and accounts are real and shared (Supabase). Proje
 | Creator | `/creator/` | Filmmakers: claim a crawled profile or apply, then work orders from an inbox | `creator.js` (`APP = "creator"`) |
 | Admin | `/admin/` | The Rolvo team: money, verification, discovery, disputes | `admin.js` (`APP = "admin"`) |
 
-Script load order on every site: `seed.js` → `creators.js` → `filmmeta.js` → `config.js` → `analytics.js` → `store.js` → `ui.js` → `auth.js` → `pay.js` → `voice.js` → (`connect.js` on the client site) → the site script. The site script defines `APP` and calls `bootShared()`.
+Script load order on every site: `seed.js` → `creators.js` → `filmmeta.js` → `config.js` → `analytics.js` → `store.js` → `ui.js` → `auth.js` → `pay.js` → `chat.js` → `voice.js` → (`connect.js` on the client site) → the site script. The site script defines `APP` and calls `bootShared()`.
 
 **Order lifecycle** (`o.status` in `store.js`)
 
@@ -131,7 +131,7 @@ revising ──revision (up to the agreed count)──▶ revising ──approve
 Either side can end early at any stage: cancelled (counts toward the 10-per-30-days break limit).
 ```
 
-Escrow per order: `escrow.deposit` is `none | held | released | refunded`; `escrow.balance` is `none | released`. Rolvo keeps 1% (`FEES.commission`) of every release; the client pays the card fee on top (`FEES.card`); creators withdraw free, or instantly for 1% (`FEES.instant`). All money rules are the `FEES` object at the top of `store.js`. Each payment is recorded with method (`card` / `paypal`), processor reference and `live` / `demo` mode.
+Escrow per order (browser order flow): `escrow.deposit` is `none | held | released | refunded`; `escrow.balance` is `none | released`. Rolvo keeps 10% (`FEES.commission`) of every release; whoever pays by card pays the card fee on top (`FEES.card`); creators withdraw from $25 (`FEES.minPayout`). All money rules are the `FEES` object at the top of `store.js`; the database mirrors the fee in `market_settings.fee_pct`. Each payment is recorded with method (`card` / `paypal`), processor reference and `live` / `demo` mode.
 
 **What a client does**
 
@@ -139,11 +139,11 @@ Escrow per order: `escrow.deposit` is `none | held | released | refunded`; `escr
 2. **Sign in or sign up in one step** with Google or an email code.
 3. **Onboard in 5 steps:** who you are and your work email, category, product, picks between example films, then budget and timing. Form steps can be answered by voice. A work email on the company's own domain verifies instantly; everyone else goes to admin review.
 4. **Save** films and creators to **Favourites**; follow projects in **Orders** (In progress / Finished).
-5. **Start a project** from a creator's profile. During beta the project is saved and its conversation is blurred under a window: the team received it and will be in touch. Steps 6 to 9 are built and run with `beta: false`.
-6. **Agree terms in the chat:** price, deposit %, revisions, duration and first-cut date. If the creator hasn't joined, the chat says so.
-7. **Pay the deposit by card (Stripe).** It is held in escrow.
-8. **Review the first cut** (watermarked with the client's name, no download, blurred when the window loses focus). Passing releases the deposit to the creator; failing refunds it.
-9. **Revise up to the agreed count**, approve the final, **pay the balance**, get the clean master, and both sides leave reviews.
+5. **Start a project** from a creator's profile: a name, an optional **product link** (what the film is for) and the job. It opens a chat with the creator.
+6. **Talk and agree in the chat.** Messages go back and forth; web addresses are clickable; the + opens tools: **Order form** (what is made, kind, price, pay with), **Product link** (a card with the address and a note), **Wallet**, Details. If the creator hasn't joined, the chat says the message is saved and not delivered yet.
+7. **Pay an accepted order form from the wallet** (add funds by card first). Rolvo holds the money. One conversation can carry several forms, e.g. a flat fee now and a bonus later.
+8. **Release** the payment when the work is right: the creator's wallet gets the price minus the 10% platform fee.
+9. Browser-only conversations (demo mode, or signed out of the database) still use the older flow: deposit, watermarked first cut, revisions, balance, clean master, reviews.
 
 **Match a reference** (`#/match`, the "Start from a video you like" bar on the home page; needs an account). The client gives a video they like and gets films that look like it.
 
@@ -208,8 +208,8 @@ All switches live in [`config.js`](config.js). Empty values keep that piece in d
 | `paymentsUrl` | `https://<ref>.supabase.co/functions/v1/payments` | The payments function |
 | `emailCodes`, `smsCodes` | `true` / `false` | Live only: show the email-code / phone-code option in the sign-in sheet |
 | `codeLength` | number | Digits in a code; must equal Supabase's OTP length |
-| `beta` | `true` / `false` | `true` blurs the chat on the client and creator sites under a window that says the project was received |
-| `betaContact` | email | Shown in that window: who to email with questions. During beta the team follows up by hand |
+| `beta` | `true` / `false` | `false` since 2026-12-13. `true` blurs the chat and the creator wallet under a window that says the project was received |
+| `betaContact` | email | Shown in that window while `beta` is `true` |
 | `mcpUrl` | `https://mcp.rolvo.market/mcp` | The Connect to your AI page and its links; empty = "coming soon" |
 | `posthogKey`, `posthogHost` | `phc_…`, PostHog host | Analytics. Empty key = nothing is loaded or sent |
 | `posthogReplay` | `true` / `false` | Session replay. Leave off until consent is decided |
@@ -256,17 +256,55 @@ Run [`server/market.sql`](server/market.sql) once in the Supabase SQL editor. Fr
 - Make yourself an admin by hand after your first sign-in: `update market_profiles set role = 'admin' where email = 'you@example.com';` and add the same address to `adminEmails` in config.js.
 - If the SQL hasn't been run, sign-in still works and a console warning says accounts aren't being stored.
 
-Orders, chats, favourites and creator approval are still browser-only (see below). Re-run `market.sql` after it changes; it is written to be run again safely.
+Favourites, the older order flow and creator approval are still browser-only (see below). Re-run `market.sql` after it changes; it is written to be run again safely.
+
+**Chats (Supabase tables + Realtime)**
+
+`market.sql` Part 3 adds `market_chats` (one per project) and `market_messages`. Signed in on the live site, starting a project creates the chat in the database and both sides read the same rows; `chat.js` listens through Realtime, with a slow poll behind it.
+
+- Nobody writes the tables directly. Opening a chat, sending and marking read go through SQL functions that check the caller; row-level security lets only the two sides and admins read.
+- A chat with a creator who has no account is stored with no creator attached. The client sees "Saved · not delivered yet"; nothing claims an invite was sent.
+- Claiming a crawled profile (`r_…`) proves nothing, so its chats reach an account only after an admin presses **Confirm** in Admin → Creators → Creator accounts (`market_confirm_creator`). A creator who applied on the site (`c_…`) is linked without that step.
+- A product link is ordinary message text in a fixed shape (`Product link`, the address, an optional note), drawn as a card; the link given when the project starts is kept in the chat's `meta`. Only `http(s)` addresses become links, and they open in a new tab.
+- If Part 3 hasn't been run, or in demo mode, conversations stay in the browser as before, and live they carry a line saying the other side can't see them.
+
+### Turning on chat and real top-ups
+
+In this order. Steps 1 and 2 make the chat real; 3 to 7 make the money real.
+
+1. Supabase → SQL editor: run the whole of [`server/market.sql`](server/market.sql) again (safe to repeat). It adds order forms, the wallet ledger, release, the fee and withdrawal requests.
+2. For each creator who signs up and claims a listed profile: Admin → Creators → Creator accounts → **Confirm**. Until then a client's messages to that profile are stored and not delivered.
+3. Stripe (the company account): copy the publishable key into `stripePk` in `config.js`, and set `paymentsUrl` to `https://<ref>.supabase.co/functions/v1/payments`.
+4. Deploy the function and give it the secret key (never in the repo):
+   ```bash
+   supabase functions deploy payments --no-verify-jwt
+   supabase secrets set STRIPE_SECRET_KEY=sk_... STRIPE_WEBHOOK_SECRET=whsec_... ALLOWED_ORIGIN=https://rolvo.market
+   ```
+5. Stripe → Developers → Webhooks: send `payment_intent.succeeded` to the same URL; its signing secret is `STRIPE_WEBHOOK_SECRET`.
+6. Say what kind of money the wallet holds: `update market_settings set value = 'test' where key = 'wallet_mode';` with test keys. Add funds with card `4242 4242 4242 4242` and check the balance moves.
+7. Real money: live keys in steps 3 to 5, `supabase secrets set WALLET_LIVE=true`, and `wallet_mode` = `live`. Only wallet top-ups run with live keys: the amount credited is what Stripe's webhook says was collected, never a number from the browser. Paying an order by card directly still refuses live keys.
+
+Withdrawals are requests for now: the creator's balance drops at once and the team sends the money by hand. Stripe Connect payouts (below) are written and have never been run.
+
 
 **Payments and payouts (Stripe + Stripe Connect)**
 
 How the money moves:
 
 1. The client pays the deposit or balance **plus the card processing fee** (2.9% + $0.30, grossed up so the order amount arrives whole). It lands in the platform's Stripe balance, tagged with the order id. That balance is the escrow.
-2. A release (first cut passed, final approved) is a Stripe **Transfer** to the creator's connected account, minus the 1% commission.
+2. A release (first cut passed, final approved) is a Stripe **Transfer** to the creator's connected account, minus the 10% platform fee.
 3. Each creator has a Stripe Connect **Express** account. Stripe's hosted page collects their identity and bank account or debit card. Their payout schedule is manual, so the money waits in their Stripe balance until they press Withdraw in the Wallet. Standard payouts are free to the creator; instant payouts cost them 1%.
 
-What Stripe charges the platform, to check against [stripe.com/connect/pricing](https://stripe.com/connect/pricing): $2 per creator per month in which they're paid out, plus 0.25% + $0.25 per payout. At a 1% commission this is covered on orders above roughly $400; below that the platform loses a little on each one. The numbers live in `FEES` (`store.js`) and the function's `COMMISSION_PCT`, `CARD_FEE_PCT`, `CARD_FEE_FIXED` env.
+**The fee, and why Rolvo doesn't lose money on it.** Rolvo's only income is the platform fee: 10% of every payment released to a creator. Clients pay no subscription and no platform fee. The sums, to check against [stripe.com/pricing](https://stripe.com/pricing) and [stripe.com/connect/pricing](https://stripe.com/connect/pricing):
+
+| Cost to Rolvo | Who covers it |
+| --- | --- |
+| Card processing, 2.9% + $0.30 per charge | The payer, on top of the amount, grossed up so the amount arrives whole (`cardFee` in `store.js`). Smallest top-up is $10 |
+| Connect: $2 per creator in a month they are paid out, plus 0.25% + $0.25 per payout | The 10% fee. The smallest withdrawal is $25, and a creator who has $25 to withdraw has already left Rolvo $2.78, more than the $2.31 that payout costs (`tests/store.test.mjs` checks this) |
+| International cards (+1.5%) and currency conversion (+1%) | The 10% fee, once the money is spent. Not passed on |
+| A lost dispute: the amount plus $15 | Nobody yet. Only earnings can be withdrawn, never money added by card, which limits card cash-out; a reserve or a hold period comes before volume |
+
+Change the fee in three places together: `FEES.commission` (`store.js`, what the site says), `market_settings.fee_pct` (the database, what is actually taken) and `COMMISSION_PCT` (the payments function).
 
 PayPal checkout still exists but only appears when `paypalClientId` is set. Leave it empty: PayPal money can't be paid out through Stripe Connect.
 
@@ -318,7 +356,7 @@ Supabase's three official Next.js examples are the reference for this backend. R
 | --- | --- | --- | --- |
 | [Auth starter](https://github.com/supabase/supabase/tree/master/examples/auth/nextjs-full) | Two Supabase clients: one for the browser, one for the server that reads the session from **cookies**; a proxy refreshes the session on every request; protected pages check the user on the server before rendering. | No server renders pages, so there is only the browser client (`Auth.client()` in `auth.js`). The session is kept in `localStorage`, one key per site (`pfm.sb.merchant` / `creator` / `admin`), which is why one browser can hold both sides. | Nothing the browser does is a security boundary: hiding a page or checking `adminEmails` is only presentation. Every rule has to live in Postgres or in an Edge Function. Cookie sessions only matter if the site moves to Next.js. |
 | [User management](https://github.com/supabase/supabase/tree/master/examples/user-management/nextjs-user-management) | A `profiles` table keyed to `auth.users`, filled by a trigger on sign-up; row-level security so people change only their own row; avatars in Storage with their own policies. | `market_profiles`, filled by the `market_new_user` trigger. Stricter than the example: a row is readable only by its owner or an admin (the example's profiles are public), and **column grants** let the owner change descriptive fields only. Role, verification, email and phone change only inside `security definer` functions. | Storage isn't used: uploaded cuts sit in the uploader's IndexedDB. When they move, use a private bucket, one folder per order, a policy that checks the order's two parties, and signed URLs that expire. |
-| [Slack clone](https://github.com/supabase/supabase/tree/master/examples/slack-clone/nextjs-slack-clone) | Channels and messages with row-level security; tables added to the `supabase_realtime` publication so inserts reach subscribed browsers; roles and permissions in tables, put into the JWT by an auth hook and checked by an `authorize()` function. | Chats are still per browser on `main` (and switched off during beta). Admin is one column, checked by `market_is_admin()` (a lookup on each check; fine at this size). | Chats in the database with Realtime. In Realtime, row-level security decides who hears a row, so a chat's select policy is also its privacy. If roles grow beyond admin, move them into a roles table and a JWT claim as the example does. |
+| [Slack clone](https://github.com/supabase/supabase/tree/master/examples/slack-clone/nextjs-slack-clone) | Channels and messages with row-level security; tables added to the `supabase_realtime` publication so inserts reach subscribed browsers; roles and permissions in tables, put into the JWT by an auth hook and checked by an `authorize()` function. | Chats are in the database with Realtime (`chat.js`, `market.sql` Part 3). Admin is one column, checked by `market_is_admin()` (a lookup on each check; fine at this size). | In Realtime, row-level security decides who hears a row, so a chat's select policy is also its privacy. If roles grow beyond admin, move them into a roles table and a JWT claim as the example does. |
 
 Two rules follow, and new tables should keep to them:
 
@@ -355,10 +393,11 @@ In rough priority order. Each item says where the work goes.
 - [x] Supabase project ("Rolvo"), accounts and the sign-in log in the database, admin reading them.
 - [ ] Paid Supabase plan once real users depend on it; free projects pause after a week idle.
 - [ ] Keep the SQL as numbered migration files (Supabase CLI) instead of one file run by hand, so the repo and the live database can't drift apart unnoticed.
-- [ ] Move the rest of `store.js` from `localStorage` to Supabase tables with row-level security: orders, messages, deliveries, payments, ledger, reviews, breaks, favourites, creator claims. Keep the `DB` method names; swap their bodies for queries/RPCs. Today **each browser has its own data**, so a creator never sees the project a client started. Messages and a client wallet are drafted in PR #22.
-- [ ] Turn the chat back on (`beta: false`) once messages reach the other side.
+- [ ] Move the rest of `store.js` from `localStorage` to Supabase tables with row-level security: orders, messages, deliveries, payments, ledger, reviews, breaks, favourites, creator claims. Keep the `DB` method names; swap their bodies for queries/RPCs. Today **each browser has its own data**, so a creator never sees the project a client started. Conversations, order forms and wallets are in the database since 2026-12-13; the older order flow is not.
+- [x] Chat back on (`beta: false`, 2026-12-13).
 - [ ] Move uploaded cuts from IndexedDB to Supabase Storage (or Mux / Cloudflare Stream) with signed, expiring URLs.
-- [ ] Realtime chat (Supabase Realtime) instead of re-rendering on local changes.
+- [x] Chats in Supabase with Realtime (`chat.js`, `market.sql` Part 3), order forms in the chat (Part 4), links and product-link cards. Left: a run with two real accounts on the live project; deliveries for database chats; an admin view of chats waiting on creators who haven't joined; email notice for a new message.
+- [x] Wallet for both sides, release with the 10% platform fee, withdrawal requests (`market.sql` Parts 5 and 6, `Wallet` in `pay.js`). Left: run the SQL on the live project; Stripe keys and the deployed function for real top-ups; an admin list of withdrawal requests (today: `select * from market_wallet_ledger where kind = 'payout'`) and sending them (by hand, then Stripe Connect); refunds of a paid form that is never delivered (by hand: an `adjust` row); legal review of holding customer balances before large volume.
 - [ ] Admin Orders, Payments and Trust views from the database. (Accounts already are: the database only returns other people's rows to `role = 'admin'`, so editing `adminEmails` in the browser shows nothing real.)
 
 **1b. Matching and the creator side of the market**
@@ -403,6 +442,35 @@ In rough priority order. Each item says where the work goes.
 - [x] Own domain: `rolvo.market`, registered at Cloudflare. DNS points to GitHub Pages and the `CNAME` file is in this repo. The origin also has to be listed in Google Cloud and Supabase.
 - [ ] Legal review of privacy and terms. They're a first draft.
 
+## Client call notes (2026-12-13)
+
+A call with a startup client who already buys UGC videos through a creator platform and wants the same for AI video. What they asked for is the plan of record for the next weeks.
+
+**How they want to pay**
+- A **flat fee per video** plus **performance pay by views**: one amount at 10,000 views, another at 100,000, another at 1,000,000. On UGC platforms the flat fee is small ($10 to $15 a video) and the performance pay can be large ($1,000 to $2,000 at a million views).
+- "I would be willing to pay a lot of money if something works." What they want first is room to experiment cheaply across many creators.
+
+**How Rolvo earns**
+- Either a monthly subscription from the client, or a cut of what creators are paid: 10% to 20% is what UGC platforms take. Decision for now: **no subscription, 10% of every payment released to a creator** (see [the fee](#going-live)).
+
+**How the work runs**
+- The client writes one requirements document: what kind of video they want. Creators who understand it and want it start working.
+- The client works with **10 to 20 creators at a time**, not one. The model they used is SideShift: it feels like Slack, the client sees creator profiles and talks to all of their creators in one place.
+- On UGC platforms each creator posts from their own account, so the video looks like it came from a user. AI video can start the same way: the creator posts it.
+- With about 30 creators ready, they expect more startups and merchants to try it: the model already works for UGC.
+
+**Agreed next steps**
+- [x] Platform usable: chat open, product links, wallet, order forms, release with the fee (this session; needs the steps in [Turning on chat and real top-ups](#turning-on-chat-and-real-top-ups) on the live project).
+- [ ] Connect Stripe.
+- [ ] Onboard the creators who replied to outreach first, and tell every creator contacted that the conversation now happens on Rolvo. Then onboard the client and message them when it works.
+
+**What the product does not do yet for this model**
+- [ ] One brief sent to many creators at once, and one place for the client to talk to all of them (today: one chat per creator).
+- [ ] Performance pay tied to views: a rule on the order form (views → amount), a way to read or confirm view counts, and the payment made when a tier is reached. Today a bonus is a second order form sent by hand.
+- [ ] Posting: who posts, from which account, and how the client checks it went up.
+- [ ] A subscription, if the cut alone turns out too small on $10 to $15 videos: 10% of $15 is $1.50, so small flat fees only pay off through volume and the performance tiers.
+
+
 ## How we work
 
 These are the team's rules, for people and for coding agents alike. [`AGENTS.md`](AGENTS.md) carries the same rules in short form; if you change one, change both.
@@ -440,7 +508,9 @@ Cloudflare also adds a "Workers Builds" result to each pull request (the Connect
 | `analytics.js` | PostHog: `track()`, hand-sent pageviews, identify on sign-in |
 | `store.js` | Data layer: identities, orders, escrow state machine, ledger, payments, invites |
 | `auth.js` | Google / email / phone sign-in: Google's own button (ID token, verified by Supabase when set), Supabase codes, or demo |
-| `pay.js` | Checkout sheet: Stripe Payment Element or PayPal Buttons, or demo |
+| `pay.js` | Checkout sheet: Stripe Payment Element or PayPal Buttons, or demo. `Wallet`: both sides' balance, Add funds, withdrawal requests |
+| `chat.js` | Conversations in the database: Realtime, order forms, pay and release |
+| `chat.js` | Chats in the database: sync, send, Realtime, read receipts; falls back to the browser when the tables aren't there |
 | `ui.js` | Shared UI: `h()`, router, header and footer, sheets, covers, video player, chat and order card, watermarked preview |
 | `merchant.js` · `creator.js` · `admin.js` | The three sites. `merchant.js` also holds Favourites, Orders and the questions window; `admin.js` holds `Live`, the database reads |
 | `connect.js` | Connect to your AI: the `#/connect` page and the home entry (client site only) |

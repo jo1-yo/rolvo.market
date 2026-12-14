@@ -13,13 +13,16 @@
 //   { action: "connect_dashboard" }                     → { url }   Stripe Express dashboard (change bank / card, see payouts)
 //   { action: "connect_payout", amount, instant }       → { id, status, arrival }   "Withdraw": from the creator's Stripe balance to their bank / card
 //   { action: "connect_release", orderId, kind, amount, creatorId } → { id }   escrow → creator, minus commission (test mode only for now)
+//   { action: "wallet_topup", amount }                  → { clientSecret, id }   a client or creator adds funds to their Rolvo Wallet. Test keys,
+//                                                          or live keys with WALLET_LIVE=true; the webhook writes the row in market_wallet_ledger (market.sql → Part 5)
 //
 // The charge is "separate charges and transfers": the client's payment lands in the platform balance (the escrow) tagged with
 // transfer_group = order id; a release is a Transfer to the creator's connected account. Card and bank numbers only ever go to Stripe.
 //
 // Env: STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, PAYPAL_CLIENT_ID, PAYPAL_SECRET, PAYPAL_ENV=sandbox|live,
 //      ALLOWED_ORIGIN (your site), SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY (set by Supabase), ORDERS_IN_DB=true once market_orders is populated.
-//      COMMISSION_PCT (default 1), CARD_FEE_PCT (default 2.9), CARD_FEE_FIXED (default 0.30) — keep in step with FEES in store.js.
+//      COMMISSION_PCT (default 10), CARD_FEE_PCT (default 2.9), CARD_FEE_FIXED (default 0.30), TOPUP_MIN (10), TOPUP_MAX (20000) — keep in step with FEES in store.js.
+//      WALLET_LIVE=true lets wallet top-ups run with live keys (also set wallet_mode to 'live' in market_settings).
 //
 // Money safety: amounts and releases must come from the order record, not the browser. Until ORDERS_IN_DB=true this function
 // trusts the client amount, so it refuses live keys (sk_live_ / PAYPAL_ENV=live) and only runs in test/sandbox mode.
@@ -117,6 +120,18 @@ Deno.serve(async (req) => {
     if (sigHeader) { // Stripe webhook
       const payload = await req.text(); await verifyStripe(payload, sigHeader);
       const ev = JSON.parse(payload);
+      if (ev.type === "payment_intent.succeeded" && ev.data.object.metadata?.kind === "wallet_topup") {
+        // A client added funds: one ledger row per PaymentIntent (the unique index on kind + ref makes a repeated webhook a no-op).
+        const pi = ev.data.object;
+        if (pi.livemode && env("WALLET_LIVE") !== "true") throw new Error("Live wallet top-ups aren't switched on");
+        // The amount credited was written on the PaymentIntent by this function (only the secret key can make one), and must be
+        // covered by what Stripe says it actually collected.
+        const credit = Math.round(Number(pi.metadata.wallet_amount));
+        if (!Number.isFinite(credit) || credit < 1 || !pi.metadata.user_id || (pi.amount_received ?? pi.amount) < credit * 100) throw new Error("Top-up doesn't match the payment");
+        await db("market_wallet_ledger", { method: "POST", body: JSON.stringify({ user_id: pi.metadata.user_id, amount: credit, kind: "topup", mode: pi.livemode ? "live" : "test", method: "card", ref: pi.id, note: "Added funds" }) })
+          .catch((e) => { if (!/23505|duplicate/.test(String(e.message))) throw e; });
+        return json({ received: true });
+      }
       if (ev.type === "payment_intent.succeeded") { const pi = ev.data.object; await record({ order_id: pi.metadata.order_id, kind: pi.metadata.kind, amount: Number(pi.metadata.order_amount) || pi.amount / 100, method: "card", ref: pi.id, mode: pi.livemode ? "live" : "test" }); }
       return json({ received: true });
     }
@@ -169,9 +184,21 @@ Deno.serve(async (req) => {
       const amount = Number(b.amount); if (!Number.isFinite(amount) || amount < 1 || amount > 100000) throw new Error("Bad amount");
       const [c] = await db(`market_profiles?creator_local_id=eq.${encodeURIComponent(String(b.creatorId))}&is_creator=is.true&select=stripe_account`);
       if (!c?.stripe_account) throw new Error("The creator hasn't added a payout method yet; the money stays in escrow");
-      const net = Math.round(amount * (1 - num("COMMISSION_PCT", 1) / 100) * 100);
+      const net = Math.round(amount * (1 - num("COMMISSION_PCT", 10) / 100) * 100);
       const t = await stripe("transfers", { amount: String(net), currency: "usd", destination: c.stripe_account, transfer_group: b.orderId, "metadata[order_id]": b.orderId, "metadata[kind]": b.kind }, { idem: `release:${b.orderId}:${b.kind}` });
       return json({ id: t.id });
+    }
+
+    /* ----- Rolvo Wallet: a client or a creator adds funds. The payer chooses the amount and pays the card fee on top, and the
+       ledger row is written by the webhook above from what Stripe collected, so nothing here trusts the browser with money.
+       That is why this one action may run with live keys (WALLET_LIVE=true) while order payments still may not. ----- */
+    if (b.action === "wallet_topup") {
+      const p = await caller(req);
+      if (isLive() && env("WALLET_LIVE") !== "true") throw new Error("Live wallet top-ups aren't switched on (WALLET_LIVE)");
+      const amount = Math.round(Number(b.amount)); if (!Number.isFinite(amount) || amount < num("TOPUP_MIN", 10) || amount > num("TOPUP_MAX", 20000)) throw new Error("Bad amount");
+      const pi = await stripe("payment_intents", { amount: String(withCardFee(amount)), currency: "usd", "automatic_payment_methods[enabled]": "true",
+        "metadata[kind]": "wallet_topup", "metadata[user_id]": p.id, "metadata[wallet_amount]": String(amount), description: `Rolvo Wallet top-up · ${amount}` });
+      return json({ clientSecret: pi.client_secret, id: pi.id });
     }
 
     if (!b.orderId || !["deposit", "balance"].includes(b.kind)) return json({ error: "orderId and kind required" }, 400);

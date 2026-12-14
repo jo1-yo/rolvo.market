@@ -166,6 +166,7 @@ async function playWork(w, c, cta){
 
 /* ---------- chats: the order lives inside the conversation (Xianyu-style) ---------- */
 function actionNeeded(o, uid){
+  if (o.cloud) return Chat.unread(o.id) > 0;   // a database chat: unread messages are what needs you
   const isC = o.clientId === uid, isK = o.creatorId === uid;
   switch (o.status){
     case "negotiating": return !o.terms.accepted[uid];
@@ -179,8 +180,9 @@ function actionNeeded(o, uid){
   }
 }
 const pendingCount = uid => uid ? DB.ordersFor(uid).filter(o => actionNeeded(o, uid)).length : 0;
-const otherOf = (o, uid) => DB.user(o.clientId === uid ? o.creatorId : o.clientId);
-const lastMsg = o => { const ms = DB.messages(o.id); const m = ms[ms.length - 1]; return !m ? "" : m.kind === "terms" ? "Proposed terms · " + money(m.terms.price) : m.text; };
+const otherOf = (o, uid) => DB.user(o.cloud ? (APP === "creator" ? o.clientId : o.creatorId) : (o.clientId === uid ? o.creatorId : o.clientId)) || { name: "Someone" };   // a database chat goes by side: one login can be on both
+const lastMsg = o => { if (o.cloud) return Chat.last(o); const ms = DB.messages(o.id); const m = ms[ms.length - 1]; return !m ? "" : m.kind === "terms" ? "Proposed terms · " + money(m.terms.price) : linePreview(m.text); };
+const linePreview = t => { const p = productOf(t); return p ? PRODUCT_TAG + " · " + linkHost(p.url) : t; };   // what the conversation list shows for a message
 
 function vChats(root, id){
   const u = me();
@@ -188,16 +190,17 @@ function vChats(root, id){
   const list = APP === "admin" ? DB.state.orders.slice().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)) : DB.ordersFor(u.id);
   let o = id ? DB.order(id) : (innerWidth > 800 ? list[0] : null);
   if (o && !(o.clientId === u.id || o.creatorId === u.id || APP === "admin")) o = null;
+  Chat.relistWith = () => threadList(APP === "admin" ? list : DB.ordersFor(u.id), o, u);
   // ph-no-capture: session replays show a blank block here, never the conversation
   // no conversations at all: one centred message with the next step, not an empty list beside an empty pane
   root.append(h("div", { class: "chats ph-no-capture" + (o ? " open" : "") + (list.length ? "" : " bare") }, list.length ? threadList(list, o, u) : null, o ? thread(o, u) : h("div", { class: "thread none" }, h("div", { class: "chat-empty" }, list.length ? h("span", null, "Pick a conversation.") : [h("b", { style: { color: "var(--fg)", fontWeight: 500 } }, APP === "creator" ? "No projects yet." : "No conversations yet."), h("span", null, APP === "creator" ? "When a client starts a project with you, the chat opens here. Clients find you through your films." : "Start a project with a creator and the chat opens here."), APP === "merchant" ? h("a", { class: "btn primary", href: "#/work" }, "Browse creators") : APP === "creator" ? h("a", { class: "btn primary", href: "#/work" }, "Add your work") : null]))));
 }
 function threadList(list, cur, u){
-  return h("aside", { class: "tlist" }, h("div", { class: "th" }, h("h2", null, APP === "creator" ? "Inbox" : "Messages")),
+  return h("aside", { class: "tlist" }, h("div", { class: "th" }, h("h2", null, APP === "creator" ? "Inbox" : "Messages"), APP === "merchant" ? walletLink() : null), Chat.note(),
     ...list.map(o => { const other = APP === "admin" ? DB.user(o.creatorId) : otherOf(o, u.id); const need = actionNeeded(o, u.id);
       return h("a", { class: "trow", href: "#/chat/" + o.id, "aria-current": String(cur && cur.id === o.id) }, avatar(other),
         h("div", { style: { minWidth: 0 } }, h("div", { class: "n" }, need ? h("i", { class: "dot" }) : null, APP === "admin" ? DB.nameOf(o.clientId) + " ↔ " + other.name : (other.org || other.name)), h("div", { class: "t" }, o.title + " · " + lastMsg(o))),
-        h("div", { class: "r" }, h("span", null, ago(o.updatedAt)), h("span", { class: "badge " + o.status }, STATUS[o.status][0].replace("Contract ready", "Contract")))); }),
+        h("div", { class: "r" }, h("span", null, ago(o.updatedAt)), o.cloud ? (o.joined ? null : h("span", { class: "xs dim" }, "Not joined yet")) : h("span", { class: "badge " + o.status }, STATUS[o.status][0].replace("Contract ready", "Contract")))); }),
     list.length ? null : h("p", { class: "hint", style: { padding: "20px" } }, "Nothing here yet."));
 }
 /* Beta: the window over a page that is not open yet (a conversation, the creator Wallet). The whole page blurs behind it, like every other window; closing it by any
@@ -214,18 +217,22 @@ function openBetaWindow(line, stay = "chat", back = "#/", label = "Back to home"
   addEventListener("hashchange", gone);
 }
 function thread(o, u){
+  if (o.cloud) return Chat.thread(o, u);
   const other = APP === "admin" ? DB.user(o.creatorId) : otherOf(o, u.id); const isParty = u.id === o.clientId || u.id === o.creatorId;
   const items = [...DB.messages(o.id).map(m => ({ at: m.at, m })), ...o.deliveries.map(d => ({ at: d.at, d }))].sort((a, b) => a.at.localeCompare(b.at));
-  const stream = h("div", { class: "stream" }, ...items.map(it => it.m ? msgEl(it.m, o, u) : deliveryCard(o, it.d, u)));
+  // Live, a conversation that isn't in the database exists in this browser only. Say so rather than let it look delivered.
+  const localOnly = LIVE.auth && APP !== "admin" ? h("div", { class: "msg sys" }, h("div", { class: "bub" }, "This conversation is saved on this device only. The other side can't see it.")) : null;
+  const stream = h("div", { class: "stream" }, localOnly, ...items.map(it => it.m ? msgEl(it.m, o, u) : deliveryCard(o, it.d, u)));
   const input = h("input", { class: "i", placeholder: isParty ? "Message " + first(other.name) : "Admins can read but not write", disabled: !isParty, autocomplete: "off" });
+  const tools = plusTray(plusItems(o, u));
   const form = h("form", { class: "composer", onsubmit: e => { e.preventDefault(); if (!input.value.trim()) return; DB.send(o.id, u.id, input.value.trim()); input.value = ""; render(); setTimeout(() => { const i = $(".composer input"); i && i.focus(); }, 0); } },
-    h("button", { class: "plus", type: "button", "aria-label": "More", onclick: () => plusMenu(o, u) }, "+"), input, h("button", { class: "btn primary", type: "submit", disabled: !isParty }, "Send"));
+    tools.btn, input, h("button", { class: "btn primary", type: "submit", disabled: !isParty }, "Send"));
   const beta = CONFIG.beta && APP !== "admin";   // beta testing: the project is saved, the conversation is not open yet
   const t = h("section", { class: "thread" + (beta ? " beta" : "") },
     h("div", { class: "thead" }, h("a", { class: "btn quiet small back", href: "#/chats" }, "← Back"), avatar(other), h("div", { class: "who" }, h("b", null, APP === "admin" ? DB.nameOf(o.clientId) + " ↔ " + other.name : other.name + (other.org ? " · " + other.org : "")), h("span", null, other.where ? other.where + (other.tz ? " · " + other.tz : "") : (other.profile && other.profile.website) || other.email || "")),
       beta ? null : h("div", { style: { marginLeft: "auto" }, class: "row" }, h("span", { class: "badge " + o.status }, STATUS[o.status][0]), h("button", { class: "btn small", onclick: () => openSheet(detailsSheet(o, u)) }, "Details"))),
     // beta: the conversation is drawn but out of reach (inert); a window over the whole page says the project arrived
-    ...(beta ? [h("div", { class: "betabody", inert: "", "aria-hidden": "true" }, pinnedCard(o, u), stream, form)] : [pinnedCard(o, u), stream, form]));
+    ...(beta ? [h("div", { class: "betabody", inert: "", "aria-hidden": "true" }, pinnedCard(o, u), stream, form)] : [pinnedCard(o, u), stream, form, tools.tray]));
   if (beta) setTimeout(() => openBetaWindow("We've received your project with " + first(other.name) + ". Our team will be in touch with you soon."), 0);
   setTimeout(() => { stream.scrollTop = stream.scrollHeight; }, 0);
   return t;
@@ -239,13 +246,12 @@ function pinnedCard(o, u){
 }
 function actionsFor(o, u){
   const isC = u.id === o.clientId, isK = u.id === o.creatorId; if (!isC && !isK) return { text: STATUS[o.status][1], btns: [] };
-  const d = DB.latest(o); const end = { label: "End contract", cls: "quiet danger", onclick: () => endContract(o, u) };
-  const active = !["completed", "cancelled"].includes(o.status);
+  const d = DB.latest(o);
   let r;
   switch (o.status){
     case "negotiating": { const ok = o.terms.accepted[u.id]; const other = first(DB.nameOf(isC ? o.creatorId : o.clientId));
-      r = ok ? { text: `Waiting for ${other} to accept the terms.`, btns: [{ label: "Counter-propose", onclick: () => proposeTerms(o, u) }] }
-             : { text: `${first(DB.nameOf(o.terms.proposedBy))} proposed terms. Accept, or counter.`, btns: [{ label: "Accept terms", cls: "primary", onclick: () => { DB.acceptTerms(o.id, u.id); toast(DB.order(o.id).status === "agreed" ? "Contract generated." : "Accepted. Waiting for the other side."); render(); } }, { label: "Counter-propose", onclick: () => proposeTerms(o, u) }] }; break; }
+      r = ok ? { text: `Waiting for ${other} to accept.`, btns: [] }
+             : { text: `${first(DB.nameOf(o.terms.proposedBy))} sent an order form.`, btns: [{ label: "Accept", cls: "primary", onclick: () => { DB.acceptTerms(o.id, u.id); toast(DB.order(o.id).status === "agreed" ? "Contract generated." : "Accepted. Waiting for the other side."); render(); } }] }; break; }
     case "agreed": r = isC ? { text: "Contract signed. Pay the deposit to open the order; it's held by Rolvo.", btns: [{ label: "Pay " + money(DB.deposit(o)), cls: "primary", onclick: () => pay(o, DB.deposit(o), "Deposit", pm => DB.payDeposit(o.id, pm)) }] } : { text: "Contract signed. Waiting for the client's deposit.", btns: [] }; break;
     case "in_production": r = isK ? { text: `Deposit held. First cut due ${when(new Date(new Date(o.contractAt).getTime() + o.terms.trialDays * 864e5).toISOString())}.`, btns: [{ label: "Upload first cut", cls: "primary", onclick: () => uploadCut(o, "First cut") }] } : { text: `Deposit held. ${first(DB.nameOf(o.creatorId))} is making the first cut.`, btns: [] }; break;
     case "trial_review": r = isC ? { text: "First cut is in. Pass releases the deposit; fail refunds it.", btns: [{ label: "Review v1", cls: "primary", onclick: () => reviewSheet(o, u) }] } : { text: "Client is pre-reviewing v1.", btns: [] }; break;
@@ -256,17 +262,17 @@ function actionsFor(o, u){
     case "completed": r = o.review[u.id] ? { text: "Done." + (isC ? " The clean master is in the thread." : ""), btns: [] } : { text: "Delivered and paid.", btns: [{ label: "Leave a review", cls: "primary", onclick: () => openSheet([phead("Rate " + DB.nameOf(isC ? o.creatorId : o.clientId)), reviewBox(o, u)]) }] }; break;
     default: r = { text: "Contract ended" + (o.endReason ? ": " + o.endReason : "."), btns: [] };
   }
-  if (active) r.btns.push(end);
   return r;
 }
 function msgEl(mg, o, u){
   if (mg.kind === "system") return h("div", { class: "msg sys" }, h("div", { class: "bub" }, mg.text));
   const mine = mg.from === u.id; const isParty = u.id === o.clientId || u.id === o.creatorId;
-  if (mg.kind === "terms"){ const t = mg.terms; const current = JSON.stringify({ ...o.terms, accepted: 0 }) === JSON.stringify({ ...t, accepted: 0 });
-    return h("div", { class: "msg" + (mine ? " me" : "") }, h("span", { class: "who" }, DB.nameOf(mg.from) + " · proposed terms · " + ago(mg.at)),
-      h("div", { class: "bub terms" }, h("div", { class: "tl" }, h("span", null, "price ", h("b", null, money(t.price))), h("span", null, "deposit ", h("b", null, t.depositPct + "%")), h("span", null, "revisions ", h("b", null, t.revisions)), h("span", null, "duration ", h("b", null, t.durationDays + "d")), h("span", null, "first cut ", h("b", null, t.trialDays + "d"))),
-        current && o.status === "negotiating" && !o.terms.accepted[u.id] && isParty ? h("div", null, h("button", { class: "btn primary small", onclick: () => { DB.acceptTerms(o.id, u.id); render(); } }, "Accept these terms")) : current && o.status !== "negotiating" ? h("span", { class: "xs ok" }, "Accepted by both") : !current ? h("span", { class: "xs dim" }, "Superseded") : h("span", { class: "xs dim" }, "You accepted · waiting"))); }
-  return h("div", { class: "msg" + (mine ? " me" : "") }, h("span", { class: "who" }, DB.nameOf(mg.from) + " · " + ago(mg.at)), h("div", { class: "bub" }, mg.text));
+  if (mg.kind === "terms"){ const t = mg.terms; const current = JSON.stringify({ ...o.terms, accepted: 0 }) === JSON.stringify({ ...t, accepted: 0 }); const open = current && o.status === "negotiating";
+    const change = h("button", { class: "btn small", onclick: () => proposeTerms(o, u) }, "Change");
+    return offerCard({ title: t.title || o.title, kind: t.kind || (o.cat ? TAXONOMY[o.cat].name : ""), price: t.price, method: t.method || "card" },
+      { status: open ? "pending" : current ? "accepted" : "superseded", mine, who: DB.nameOf(mg.from), at: mg.at, other: first(DB.nameOf(mine ? (u.id === o.clientId ? o.creatorId : o.clientId) : mg.from)),
+        btns: !open || !isParty ? [] : o.terms.accepted[u.id] ? [change] : [h("button", { class: "btn primary small", onclick: () => { DB.acceptTerms(o.id, u.id); render(); } }, "Accept"), change] }); }
+  return h("div", { class: "msg" + (mine ? " me" : "") }, h("span", { class: "who" }, DB.nameOf(mg.from) + " · " + ago(mg.at)), h("div", { class: "bub" + (productOf(mg.text) ? " product" : "") }, ...bubbleBody(mg.text)));
 }
 function deliveryCard(o, d, u){
   const mine = u.id === o.creatorId; const clean = o.status === "completed" && d.status === "approved" && u.id === o.clientId;
@@ -275,14 +281,98 @@ function deliveryCard(o, d, u){
     h("div", { class: "dcard" }, h("div", { class: "dtop" }, h("b", null, (d.kind === "trial" ? "First cut" : "Revision") + " · v" + d.v), h("span", null, st)), d.note ? h("p", null, d.note) : null, d.feedback ? h("p", { style: { borderLeft: "1px solid var(--line2)", paddingLeft: "10px" } }, "“" + d.feedback + "”") : null,
       h("div", { class: "row" }, h("button", { class: "btn small", onclick: () => showPreview(o, d, clean) }, clean ? "Open clean master" : "View preview"))));
 }
-function plusMenu(o, u){
+/* The client's balance next to "Projects": where the wallet lives, one tap from every chat. */
+function walletLink(){
+  const a = h("a", { class: "wlink", href: "#/wallet" }, "Wallet"); const show = w => { if (w) a.textContent = "Wallet " + money(w.balance); };
+  if (Wallet.data) show(Wallet.data); Wallet.load().then(show, () => {}); return a;
+}
+function plusItems(o, u){
   const isC = u.id === o.clientId, isK = u.id === o.creatorId; const items = [];
-  if (o.status === "negotiating" && (isC || isK)) items.push(["Propose terms", "Price, deposit %, revisions, dates", () => { closeSheet(); proposeTerms(o, u); }]);
-  if (isK && o.status === "in_production") items.push(["Deliver first cut", "Watermarked for the client", () => { closeSheet(); uploadCut(o, "First cut"); }]);
-  if (isK && o.status === "revising" && DB.latest(o).status === "revise") items.push(["Deliver revision", "v" + (o.deliveries.length + 1), () => { closeSheet(); uploadCut(o, "Revision v" + (o.deliveries.length + 1)); }]);
-  items.push(["Order details", "Terms, escrow, brief, deliveries", () => { closeSheet(); openSheet(detailsSheet(o, u)); }]);
-  if (!["completed", "cancelled"].includes(o.status) && (isC || isK)) items.push(["End contract", DB.breaksLeft(u.id) + " breaks left this month", () => { closeSheet(); endContract(o, u); }]);
-  openSheet([phead(o.title), h("div", { class: "menu" }, ...items.map(([l, s, f]) => h("button", { onclick: f }, l, h("span", null, s))))]);
+  if (o.status === "negotiating" && (isC || isK)) items.push(["form", "Order form", () => proposeTerms(o, u)]);
+  if (isK && o.status === "in_production") items.push(["film", "Deliver cut", () => uploadCut(o, "First cut")]);
+  if (isK && o.status === "revising" && DB.latest(o).status === "revise") items.push(["film", "Deliver revision", () => uploadCut(o, "Revision v" + (o.deliveries.length + 1))]);
+  if (isC || isK) items.push(["link", "Product link", () => productLinkSheet("to " + otherOf(o, u.id).name, body => { DB.send(o.id, u.id, body); render(); })]);
+  if ((isC && APP === "merchant") || (isK && APP === "creator")) items.push(["wallet", "Wallet", () => Wallet.sheet()]);
+  items.push(["info", "Details", () => openSheet(detailsSheet(o, u))]);
+  if (!["completed", "cancelled"].includes(o.status) && (isC || isK)) items.push(["end", "End contract", () => endContract(o, u)]);
+  return items;
+}
+/* ---------- links in a conversation ----------
+   A message is plain text; web addresses in it become links that open in a new tab. A message made by the Product link tool
+   ("Product link" on the first line, the address on the second, an optional note after) is drawn as a card. Only http(s)
+   addresses are ever made clickable, and the text goes in as text nodes, never as HTML. */
+const LINK_RE = /https?:\/\/[^\s<>"']+/g;
+const PRODUCT_TAG = "Product link";
+function cleanUrl(v){ v = String(v || "").trim(); if (!v) return ""; if (!/^https?:\/\//i.test(v)) v = "https://" + v;
+  try { const u = new URL(v); return /^https?:$/.test(u.protocol) && u.hostname.includes(".") ? u.href : ""; } catch { return ""; } }
+const linkHost = u => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return u; } };
+const outLink = (u, label, cls) => h("a", { class: cls || "mlink", href: u, target: "_blank", rel: "noopener noreferrer nofollow" }, label || u);
+function richText(t){
+  const out = []; let at = 0; t = String(t || "");
+  for (const m of t.matchAll(LINK_RE)){ const raw = m[0].replace(/[.,;:!?)\]]+$/, ""); if (!cleanUrl(raw)) continue;
+    if (m.index > at) out.push(t.slice(at, m.index)); out.push(outLink(raw)); at = m.index + raw.length; }
+  if (at < t.length) out.push(t.slice(at)); return out;
+}
+const productBody = (url, note) => PRODUCT_TAG + "\n" + url + (note ? "\n" + note : "");
+function productOf(t){ const l = String(t || "").split("\n"); if (l[0] !== PRODUCT_TAG || !l[1]) return null; const url = cleanUrl(l[1]); return url && url === l[1] ? { url, note: l.slice(2).join("\n").trim() } : null; }
+/* What goes inside a message bubble: a product card, or the text with its links. */
+function bubbleBody(t){ const p = productOf(t); if (!p) return richText(t);
+  return [h("span", { class: "plabel" }, PRODUCT_TAG), outLink(p.url, [h("b", null, linkHost(p.url)), h("span", null, p.url.replace(/^https?:\/\//, "").replace(/\/$/, ""))], "pcard"), p.note ? h("span", { class: "pnote" }, ...richText(p.note)) : null]; }
+/* The sheet behind "Product link" in the + tray. send(body) may return a promise that rejects with the reason it wasn't sent. */
+function productLinkSheet(sub, send){
+  const f = h("form", { class: "form", onsubmit: async e => { e.preventDefault(); const fd = new FormData(f), btn = f.querySelector("[type=submit]"), url = cleanUrl(fd.get("url"));
+      if (!url) return toast("That doesn't look like a web address.");
+      btn.disabled = true; try { await send(productBody(url, String(fd.get("note") || "").trim().slice(0, 600))); closeSheet(); } catch (err) { btn.disabled = false; toast(err.message || "Couldn't send the link."); } } },
+    field("Link to the product", h("input", { class: "i", name: "url", required: true, inputmode: "url", autocomplete: "off", placeholder: "https://yourstore.com/product", maxlength: "500" })),
+    field("Note", h("textarea", { class: "i", name: "note", maxlength: "600", placeholder: "What to show, the angle, anything the film must say" }), "optional"),
+    h("button", { class: "btn primary big", type: "submit" }, "Send link"));
+  openSheet([phead("Product link", sub), f]);
+}
+/* ---------- chat tools: the + tray, the order form and its card (shared by browser chats and database chats) ---------- */
+const CHAT_ICONS = {
+  form: '<path d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-10A.5.5 0 0 1 7 20V3.5Z"/><path d="M14 3.5v4h4M9.5 12h6M9.5 15.5h6"/>',
+  film: '<rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="m10.5 9.5 4 2.5-4 2.5v-5Z"/>',
+  info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8v.01"/>',
+  end: '<circle cx="12" cy="12" r="8.5"/><path d="m9 9 6 6M15 9l-6 6"/>',
+  wallet: '<rect x="3.5" y="6" width="17" height="12.5" rx="2.5"/><path d="M3.5 10h17M16 14.5h1.5"/>',
+  link: '<path d="M10.5 13.5a3.5 3.5 0 0 0 5 0l3-3a3.5 3.5 0 0 0-5-5l-1 1"/><path d="M13.5 10.5a3.5 3.5 0 0 0-5 0l-3 3a3.5 3.5 0 0 0 5 5l1-1"/>',
+};
+function chatIcon(k){ const e = h("span", { class: "tico", "aria-hidden": "true" }); e.innerHTML = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">' + CHAT_ICONS[k] + "</svg>"; return e; }
+/* The + next to the message box opens a row of tools under it, the way a phone's messaging app does. items: [icon, label, run] */
+function plusTray(items){
+  const tray = h("div", { class: "tray", hidden: true });
+  const btn = h("button", { class: "plus", type: "button", "aria-label": "More", "aria-expanded": "false", onclick: () => set(tray.hidden) }, "+");
+  const set = on => { tray.hidden = !on; btn.setAttribute("aria-expanded", String(on)); };
+  tray.append(...items.map(([k, l, f]) => h("button", { class: "ttile", type: "button", onclick: () => { set(false); f(); } }, chatIcon(k), h("span", null, l))));
+  return { btn, tray };
+}
+const PAY_METHODS = [["wallet", "Rolvo Wallet"], ["card", "Card"], ["paypal", "PayPal"]];
+const payMethodName = k => (PAY_METHODS.find(x => x[0] === k) || PAY_METHODS[1])[1];
+/* cur = { title, kind, price, method } to start from; send(form) may return a promise that rejects with the reason it wasn't sent */
+function orderFormSheet(cur, sub, send){
+  let method = cur.method || "wallet";
+  const seg = h("div", { class: "seg", role: "tablist", "aria-label": "Pay with" }, ...PAY_METHODS.map(([k, l]) => h("button", { type: "button", role: "tab", "aria-selected": String(method === k), onclick: e => { method = k; for (const b of seg.children) b.setAttribute("aria-selected", String(b === e.currentTarget)); } }, l)));
+  const kinds = Object.values(TAXONOMY).map(t => t.name);
+  const f = h("form", { class: "form", onsubmit: async e => { e.preventDefault(); const fd = new FormData(f), btn = f.querySelector("[type=submit]"); btn.disabled = true;
+      try { await send({ title: fd.get("title").trim(), kind: fd.get("kind"), price: Math.round(+fd.get("price")), method }); closeSheet(); }
+      catch (err) { btn.disabled = false; toast(err.message || "Couldn't send the order form."); } } },
+    field("What's being made", h("input", { class: "i", name: "title", required: true, minlength: "2", maxlength: "80", value: cur.title || "" })),
+    h("div", { class: "row2" },
+      field("Kind", h("select", { class: "i", name: "kind" }, ...kinds.map(k => h("option", { value: k, selected: cur.kind === k }, k)))),
+      field("Price (USD)", h("input", { class: "i", name: "price", type: "number", min: "1", step: "1", required: true, inputmode: "numeric", value: cur.price || "" }))),
+    field("Pay with", seg),
+    h("button", { class: "btn primary big", type: "submit" }, "Send order form"));
+  openSheet([phead("Order form", sub), f]);
+}
+/* f = { title, kind, price, method }; status: pending | accepted | declined | withdrawn | superseded */
+function offerCard(f, { status, mine, who, at, other, btns, foot, label }){
+  const st = label || { pending: mine ? "Waiting for " + other : "Needs your answer", accepted: "Accepted", declined: "Declined", withdrawn: "Withdrawn", superseded: "Replaced" }[status];
+  return h("div", { class: "msg" + (mine ? " me" : "") }, h("span", { class: "who" }, who + " · " + ago(at)),
+    h("div", { class: "ocard " + status },
+      h("div", { class: "otop" }, h("span", null, "Order form"), h("span", { class: "ost" }, st)),
+      h("div", { class: "obody" }, h("div", null, h("b", null, f.title), f.kind ? h("span", null, f.kind) : null), h("div", { class: "oprice" }, money(f.price))),
+      h("div", { class: "opay" }, h("span", null, "Pay with"), h("span", null, payMethodName(f.method))),
+      btns && btns.length ? h("div", { class: "oact" }, ...btns) : null, foot || null));
 }
 const FLOW = ["negotiating", "agreed", "in_production", "trial_review", "revising", "final_due"];
 function detailsSheet(o, u){
@@ -296,7 +386,8 @@ function detailsSheet(o, u){
       h("div", null, h("div", { class: "flow" }, ...FLOW.map((s, i) => h("div", { class: idx === -1 ? "bad" : i < idx ? "done" : i === idx ? "now" : "" }))), h("div", { class: "flowlbl" }, ...["Terms", "Contract", "Deposit", "Pre-review", "Revisions", "Final"].map(x => h("span", null, x))), h("p", { class: "small muted", style: { marginTop: "10px" } }, STATUS[o.status][1])),
       h("div", { class: "terms" }, ...[[money(o.terms.price), "price"], [o.terms.depositPct + "%", "deposit"], [o.terms.revisions, "revisions"], [o.terms.durationDays + "d", "duration"], [o.terms.trialDays + "d", "first cut"]].map(([v, k]) => h("div", { class: "tm" }, h("b", null, v), h("span", null, k)))),
       h("div", { class: "escrow" }, esc("Deposit", DB.deposit(o), depSt), esc("Balance", DB.balance(o), balSt)),
-      o.brief ? h("div", { class: "brief" }, h("span", { class: "eyebrow" }, "Brief"), h("p", null, o.brief), (o.cat || o.style) ? h("div", { class: "chips" }, o.cat ? h("span", { class: "chip on" }, TAXONOMY[o.cat].name) : null, o.style ? styleChip(o.style) : null) : null) : null,
+      o.link ? h("div", { class: "brief" }, h("span", { class: "eyebrow" }, "Product"), h("p", null, outLink(o.link, linkHost(o.link)))) : null,
+      o.brief ? h("div", { class: "brief" }, h("span", { class: "eyebrow" }, "Brief"), h("p", null, ...richText(o.brief)), (o.cat || o.style) ? h("div", { class: "chips" }, o.cat ? h("span", { class: "chip on" }, TAXONOMY[o.cat].name) : null, o.style ? styleChip(o.style) : null) : null) : null,
       o.status === "cancelled" ? h("div", { class: "notice warn" }, h("b", null, "Ended by " + DB.nameOf(o.endedBy) + ". "), o.endReason) : null,
       o.deliveries.length ? h("div", null, h("span", { class: "eyebrow" }, "Deliveries"), h("div", { class: "dlist" }, ...o.deliveries.slice().reverse().map(d => h("div", { class: "dl" }, h("span", { class: "v" }, "v" + d.v), h("div", { class: "n" }, (d.kind === "trial" ? "First cut" : "Revision") + (d.note ? " · " + d.note : ""), h("small", null, when(d.at) + " · " + d.status)), h("button", { class: "btn small", onclick: () => showPreview(o, d, o.status === "completed" && d.status === "approved" && u.id === o.clientId) }, "View"))))) : null)];
 }
@@ -322,13 +413,8 @@ function endContract(o, u){
 }
 function proposeTerms(o, u){
   const t = o.terms;
-  const f = h("form", { class: "form", onsubmit: e => { e.preventDefault(); const fd = new FormData(f);
-    DB.proposeTerms(o.id, u.id, { price: +fd.get("price"), depositPct: +fd.get("dep"), revisions: +fd.get("rev"), durationDays: +fd.get("dur"), trialDays: +fd.get("trial") }); closeSheet(); render(); } },
-    h("div", { class: "row2" }, field("Price (USD)", h("input", { class: "i", name: "price", type: "number", min: "50", step: "50", value: t.price, required: true })), field("Deposit %", h("input", { class: "i", name: "dep", type: "number", min: "10", max: "100", step: "5", value: t.depositPct, required: true }))),
-    h("div", { class: "row3" }, field("Revisions", h("input", { class: "i", name: "rev", type: "number", min: "0", max: "10", value: t.revisions, required: true }), "0 for large commercial jobs"), field("Duration (days)", h("input", { class: "i", name: "dur", type: "number", min: "1", value: t.durationDays, required: true })), field("First cut in (days)", h("input", { class: "i", name: "trial", type: "number", min: "1", value: t.trialDays, required: true }))),
-    h("p", { class: "hint" }, "A new proposal resets acceptance; the other side has to accept this version."),
-    h("button", { class: "btn primary", type: "submit" }, "Send proposal"));
-  openSheet([phead("Propose terms", "Both sides must accept the same version."), f]);
+  orderFormSheet({ title: t.title || o.title, kind: t.kind || (o.cat ? TAXONOMY[o.cat].name : ""), price: t.price, method: t.method }, "with " + DB.nameOf(u.id === o.clientId ? o.creatorId : o.clientId),
+    f => { DB.proposeTerms(o.id, u.id, { price: f.price, depositPct: t.depositPct, revisions: t.revisions, durationDays: t.durationDays, trialDays: t.trialDays, title: f.title, kind: f.kind, method: f.method }); render(); });
 }
 function uploadCut(o, label){
   let file = null; const url = h("input", { class: "i", type: "url", placeholder: "https://…/cut.mp4" });

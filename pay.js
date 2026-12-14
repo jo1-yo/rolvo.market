@@ -19,6 +19,15 @@ const payIcon = which => { const s = h("span", { class: "pmicon", "aria-hidden":
   : '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="#009cde" d="M9.4 21H5.9a.6.6 0 0 1-.6-.7L7.9 3.6c.1-.4.4-.6.8-.6h6c2.9 0 4.8 1.6 4.3 4.5-.6 3.6-3 5.2-6.4 5.2h-1.6c-.4 0-.7.3-.8.7z"/><path fill="#012169" d="M17.6 7.9c.9.6 1.4 1.7 1.1 3.3-.5 3.1-2.6 4.6-5.6 4.6h-.6c-.4 0-.7.3-.8.7l-.8 4.5H8a.5.5 0 0 1-.5-.6l.3-1.7"/></svg>'; return s; };
 
 function pay(o, amt, label, done){
+  // A browser-only order whose form says "Rolvo Wallet" is paid from the demo wallet in this browser.
+  if (!o.cloud && o.terms && o.terms.method === "wallet" && Wallet.local && !pay.skipWallet) return Wallet.load().then(w => {
+    const short = cents(amt - w.balance);
+    openSheet([phead(label + " · " + money(amt), o.title),
+      h("div", { class: "kv" }, h("dt", null, label), h("dd", null, money(amt)), h("dt", null, "From"), h("dd", null, "Rolvo Wallet · demo"), h("dt", null, "Balance"), h("dd", null, money(w.balance))),
+      short > 0 ? h("button", { class: "btn primary big", onclick: () => Wallet.sheet(() => pay(o, amt, label, done), short) }, "Add " + money(short) + " to pay")
+        : h("button", { class: "btn primary big", onclick: () => { Wallet.spendLocal(amt, o.title); done({ method: "wallet", ref: "wallet_demo_" + Math.random().toString(36).slice(2, 8), mode: "demo", fee: 0 }); closeSheet(); toast(label + " paid from your wallet (demo)."); render(); } }, "Pay " + money(amt)),
+      h("p", { class: "hint" }, "Demo balance. No real money moves.")]);
+  });
   let method = "card"; let stripeEls = null;
   const fee = cardFee(amt), total = cents(amt + fee);
   const body = h("div", { class: "paybody" });
@@ -105,10 +114,12 @@ const Payouts = {
   },
 };
 
-/* ---------- Rolvo Wallet (clients) ----------
-   Money a client keeps on Rolvo (Account → Wallet). Signed in on the live site the balance comes from the database
-   ledger (server/market.sql → Part 5) and only the database can take money out of it. Otherwise it is a demo ledger in this
-   browser. mode: "demo" (pretend funds, labelled everywhere), "test" (Stripe test keys) or "live". */
+/* ---------- Rolvo Wallet (clients and creators) ----------
+   Money an account keeps on Rolvo. A client adds funds and pays order forms from it; a creator's released payments land in
+   theirs (minus the platform fee, FEES.commission) and can be withdrawn; either side can add funds. Signed in on the live site
+   the balance comes from the database ledger (server/market.sql → Parts 5 and 6) and only the database can move money.
+   Otherwise it is a demo ledger in this browser. mode: "demo" (pretend funds, labelled everywhere), "test" (Stripe test keys) or "live".
+   Adding funds costs the payer the card processing fee at cost (FEES.card); Rolvo adds nothing to it. */
 // the wallet functions are not in the database yet (market.sql Part 5 not run): fall back to the demo ledger in this browser
 const walletSchemaMissing = e => !!e && ["PGRST202", "42883", "PGRST205", "42P01"].includes(e.code);
 const WALLET_UNIT = 200;   // the price of one typical short film, used to say what a top-up buys
@@ -117,14 +128,17 @@ const Wallet = {
   tag(mode){ return mode === "live" ? "" : mode === "test" ? "Test mode" : "Demo"; },
   buys(a){ const n = Math.floor(a / WALLET_UNIT); return n < 1 ? "" : money(a) + " covers " + n + " creator" + (n === 1 ? "" : "s") + " at " + money(WALLET_UNIT) + " each."; },
   rowsLocal(){ const u = DB.me(); return ((DB.state.cwallet ||= {})[u.id] ||= []); },
+  /* What a ledger row is called in the activity list. */
+  what(r){ return r.kind === "topup" ? (r.method === "demo" ? "Demo funds" : "Added funds") : r.kind === "refund" ? "Refund" : r.kind === "payout" ? "Withdrawal requested" : r.kind === "earning" ? "Earned · " + (r.note || "order") : (r.note || "Order"); },
+  canOut(rows){ return Math.max(0, cents(rows.filter(r => r.kind === "earning" || r.kind === "payout").reduce((n, r) => n + r.amount, 0))); },
   async load(){
     const u = DB.me(); if (!u) return this.data = null;
     const sb = LIVE.auth && u.cloudId && Auth.client();
     if (sb){ const { data, error } = await sb.rpc("market_wallet");
-      if (!error){ this.local = false; return this.data = { mode: data.mode, balance: Number(data.balance), rows: data.rows.map(r => ({ ...r, amount: Number(r.amount) })) }; }
+      if (!error){ this.local = false; return this.data = { mode: data.mode, balance: Number(data.balance), withdrawable: Number(data.withdrawable) || 0, rows: data.rows.map(r => ({ ...r, amount: Number(r.amount) })) }; }
       if (!walletSchemaMissing(error)) throw new Error(error.message); }
     const rows = this.rowsLocal(); this.local = true;
-    return this.data = { mode: "demo", balance: cents(rows.reduce((n, r) => n + r.amount, 0)), rows: rows.slice().reverse() };
+    return this.data = { mode: "demo", balance: cents(rows.reduce((n, r) => n + r.amount, 0)), withdrawable: this.canOut(rows), rows: rows.slice().reverse() };
   },
   /* Demo funds. Real top-ups go through topUpCard and are written to the ledger by the payments function, never from here. */
   async addDemo(amount){
@@ -137,19 +151,50 @@ const Wallet = {
   async sheet(then, want){
     let w; try { w = await this.load(); } catch (e) { return toast("Couldn't load your wallet. " + e.message); }
     if (!w) return openSignIn(() => this.sheet(then, want));
-    const demo = w.mode === "demo"; let amount = want ? Math.max(1, Math.ceil(want)) : 1000;
-    const custom = h("input", { class: "i", type: "number", min: "1", max: "20000", step: "1", inputmode: "numeric", placeholder: "Other amount", "aria-label": "Other amount", oninput: () => { const v = Math.round(+custom.value); if (v > 0){ amount = v; draw(); } } });
+    const demo = w.mode === "demo", [lo, hi] = FEES.topup; let amount = want ? Math.max(lo, Math.ceil(want)) : 200;
+    const custom = h("input", { class: "i", type: "number", min: String(lo), max: String(hi), step: "1", inputmode: "numeric", placeholder: "Other amount", "aria-label": "Other amount", oninput: () => { const v = Math.round(+custom.value); if (v > 0){ amount = v; draw(); } } });
     const chips = h("div", { class: "amts" }), buys = h("p", { class: "hint" }), btn = h("button", { class: "btn primary big", type: "button" }), slot = h("div");
-    const draw = () => { chips.replaceChildren(...[200, 500, 1000].map(a => h("button", { type: "button", "aria-pressed": String(amount === a), onclick: () => { amount = a; custom.value = ""; draw(); } }, money(a))));
-      buys.textContent = this.buys(amount); buys.hidden = !buys.textContent; btn.textContent = "Add " + money(amount) + (demo ? " demo funds" : ""); };
+    // real money: say what the card will be charged before the card form appears
+    const cost = () => demo ? "" : "Your card is charged " + money(cents(amount + cardFee(amount))) + ": " + money(amount) + " plus " + money(cardFee(amount)) + " card processing, passed on at cost.";
+    const draw = () => { chips.replaceChildren(...[50, 200, 500].map(a => h("button", { type: "button", "aria-pressed": String(amount === a), onclick: () => { amount = a; custom.value = ""; draw(); } }, money(a))));
+      buys.textContent = cost() || (APP === "merchant" ? this.buys(amount) : ""); buys.hidden = !buys.textContent; slot.replaceChildren(); btn.onclick = start; btn.textContent = "Add " + money(amount) + (demo ? " demo funds" : ""); };
     const done = async () => { closeSheet(); toast(money(amount) + (demo ? " demo funds added." : " added to your wallet.")); if (then) then(this.data); else render(); };
-    btn.onclick = async () => { if (!(amount >= 1 && amount <= 20000)) return toast("Add between $1 and $20,000."); btn.disabled = true;
+    const start = async () => { if (!(amount >= lo && amount <= hi)) return toast("Add between " + money(lo) + " and " + money(hi) + "."); btn.disabled = true;
       try { if (demo){ await this.addDemo(amount); return done(); } await this.topUpCard(amount, slot, btn, done); }
       catch (e) { btn.disabled = false; toast(e.message); } };
     draw();
     openSheet([phead("Add funds", "Rolvo Wallet · " + money(w.balance) + (this.tag(w.mode) ? " · " + this.tag(w.mode).toLowerCase() : "")), chips, custom, buys,
-      demo ? h("div", { class: "demo-pay" }, payIcon("card"), h("div", null, h("b", null, "Rolvo is in beta testing"), h("span", null, "Payments aren't connected yet. No card is charged and no real money is added; demo funds only show how the wallet will work. Questions? ", h("a", { class: "link", href: "mailto:" + CONFIG.betaContact }, CONFIG.betaContact), "."))) : null,
+      demo ? h("div", { class: "demo-pay" }, payIcon("card"), h("div", null, h("b", null, "Demo mode"), h("span", null, "Payments aren't connected yet. No card is charged and no real money is added; demo funds only show how the wallet works."))) : null,
       slot, btn]);
+  },
+  /* A creator asks for earnings to be sent out. The database checks the amount; the team sends it by hand for now. */
+  async outSheet(then){
+    let w; try { w = await this.load(); } catch (e) { return toast("Couldn't load your wallet. " + e.message); }
+    const min = FEES.minPayout, max = w.withdrawable;
+    const amount = h("input", { class: "i", type: "number", name: "amount", min: String(min), max: String(max), step: "0.01", value: String(max), required: true, inputmode: "decimal" });
+    const f = h("form", { class: "form", onsubmit: async e => { e.preventDefault(); const a = cents(+amount.value), btn = f.querySelector("[type=submit]");
+        if (!(a >= min && a <= max)) return toast("Withdraw between " + money(min) + " and " + money(max) + ".");
+        btn.disabled = true;
+        try { if (this.local){ this.rowsLocal().push({ amount: -a, kind: "payout", method: "manual", note: "Withdrawal requested", created_at: now() }); DB.save(); }
+          else { const { error } = await Auth.client().rpc("market_payout_request", { p_amount: a }); if (error) throw new Error(walletSchemaMissing(error) ? "Withdrawals aren't switched on in the database yet." : error.message); }
+          await this.load(); closeSheet(); toast(money(a) + " withdrawal requested."); if (then) then(this.data); else render(); }
+        catch (err) { btn.disabled = false; toast(err.message); } } },
+      field("Amount (USD)", amount, "up to " + money(max)),
+      h("p", { class: "hint" }, w.mode === "demo" ? "Demo mode: nothing is sent." : "The Rolvo team sends it to you within 3 business days and emails you to confirm where."),
+      h("button", { class: "btn primary big", type: "submit" }, "Request withdrawal"));
+    openSheet([phead("Withdraw", "Earnings available · " + money(max)), f]);
+  },
+  /* The wallet as a block on a page: balance, Add funds, Withdraw (creators), activity. Draws into `box`. */
+  panel(box, side){
+    const draw = w => { const tag = this.tag(w.mode), out = side === "creator";
+      box.replaceChildren(...[
+        h("div", { class: "wcard main" }, h("span", { class: "eyebrow" }, tag ? "Wallet · " + tag.toLowerCase() + " balance" : "Wallet"), h("b", { class: "wnum" }, money(w.balance)),
+          h("div", { class: "row" }, h("button", { class: "btn primary", onclick: () => this.sheet(draw) }, "Add funds"),
+            out ? h("button", { class: "btn", disabled: w.withdrawable < FEES.minPayout, onclick: () => this.outSheet(draw) }, "Withdraw") : null),
+          h("span", { class: "hint" }, (out ? "Released payments land here after the " + Math.round(FEES.commission * 100) + "% platform fee. Withdraw from " + money(FEES.minPayout) + ". " : "") + (w.mode === "demo" ? "Demo mode: payments aren't connected yet, so no real money is added or spent." : out ? "" : this.buys(1000)))),
+        w.rows.length ? h("div", { class: "tbl" }, h("table", null, h("thead", null, h("tr", null, h("th", null, "When"), h("th", null, "What"), h("th", { style: { textAlign: "right" } }, "Amount"))),
+          h("tbody", null, ...w.rows.map(r => h("tr", null, h("td", null, when(r.created_at)), h("td", null, this.what(r)), h("td", { class: "num" + (r.amount > 0 ? " ok" : "") }, (r.amount > 0 ? "+" : "−") + money(Math.abs(r.amount)))))))) : null].filter(Boolean)); };
+    return this.load().then(w => { draw(w); return w; }, e => { box.replaceChildren(h("div", { class: "notice warn" }, h("b", null, "Couldn't load your wallet. "), e.message)); return null; });
   },
   /* Test / live: Stripe takes the card; the payments function credits the wallet when Stripe's webhook confirms it. */
   async topUpCard(amount, slot, btn, done){
@@ -159,6 +204,7 @@ const Wallet = {
     const stripe = Stripe(CONFIG.stripePk), els = stripe.elements({ clientSecret, appearance: { theme: "stripe", variables: { colorPrimary: "#26251e", borderRadius: "6px" } } });
     const mount = h("div", { class: "stripe-el" }), err = h("p", { class: "hint warn" }); slot.replaceChildren(mount, err); els.create("payment", { layout: "tabs" }).mount(mount);
     const before = this.data.balance; btn.disabled = false; btn.textContent = "Pay " + money(cents(amount + cardFee(amount)));
+    track("wallet_topup_started", { amount });
     btn.onclick = async () => { btn.disabled = true; err.textContent = "";
       const { error } = await stripe.confirmPayment({ elements: els, redirect: "if_required" });
       if (error){ err.textContent = error.message; btn.disabled = false; return; }

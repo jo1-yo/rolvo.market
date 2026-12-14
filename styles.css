@@ -1044,3 +1044,56 @@ button.chip:hover,label.chip:hover{box-shadow:var(--ring2)}
 .amts button{height:52px;border-radius:14px;background:#fff;box-shadow:var(--ring);font-size:17px;font-weight:400;transition:background .15s,color .15s,box-shadow .2s}
 .amts button:hover{box-shadow:var(--ring2)}
 .amts button[aria-pressed="true"]{background:var(--fg);color:#fff;box-shadow:none}
+
+/* ---------- chats in the database (chat.js) ---------- */
+.msg .st{font-size:11.5px;color:var(--dim)}
+.msg .st.link{justify-self:end;color:var(--fg)}
+.msg.failed .bub{opacity:.55}
+.tnote{margin:0;padding:10px 20px 14px;font-size:12.5px;line-height:1.45;color:var(--muted)}
+
+/* ---------- chat tools: + tray and the order form card ---------- */
+.thread{grid-template-rows:auto auto minmax(0,1fr) auto auto}
+.plus{border-radius:50%;transition:transform .18s ease,background .15s,color .15s}
+.plus[aria-expanded="true"]{transform:rotate(45deg);color:var(--fg)}
+.tray{display:grid;grid-template-columns:repeat(4,minmax(0,92px));gap:6px;padding:6px 20px calc(16px + env(safe-area-inset-bottom,0))}
+.tray[hidden]{display:none}
+.ttile{display:grid;justify-items:center;gap:8px;padding:6px 2px;font-size:12px;color:var(--muted);text-align:center;line-height:1.25}
+.ttile .tico{width:56px;height:56px;border-radius:16px;background:var(--raise);display:grid;place-items:center;color:var(--fg);transition:background .15s}
+.ttile:hover .tico{background:var(--raise2)} .ttile:hover{color:var(--fg)}
+.ocard{width:min(320px,76vw);background:var(--frost);-webkit-backdrop-filter:var(--frost-blur);backdrop-filter:var(--frost-blur);border-radius:16px;padding:16px 18px;display:grid;gap:14px;text-align:left;font-size:14px}
+.msg.me .ocard{justify-self:end}
+.ocard .otop{display:flex;justify-content:space-between;gap:12px;font-size:12px;color:var(--muted)}
+.ocard .ost{color:var(--fg);font-weight:500}
+.ocard.accepted .ost{color:var(--ok)}
+.ocard.declined .ost,.ocard.withdrawn .ost,.ocard.superseded .ost{color:var(--dim);font-weight:400}
+.ocard .obody{display:flex;justify-content:space-between;align-items:flex-end;gap:14px}
+.ocard .obody b{display:block;font-weight:500;font-size:15px;line-height:1.3;overflow-wrap:anywhere}
+.ocard .obody span{display:block;font-size:12.5px;color:var(--muted);margin-top:2px}
+.ocard .oprice{font-size:26px;letter-spacing:-.03em;line-height:1;white-space:nowrap}
+.ocard .opay{display:flex;justify-content:space-between;gap:12px;font-size:13px;padding-top:12px;border-top:1px solid var(--line)}
+.ocard .opay span:first-child{color:var(--muted)}
+.ocard .oact{display:flex;gap:8px;flex-wrap:wrap}
+.ocard .oact .btn.primary{flex:1}
+.ocard.declined,.ocard.withdrawn,.ocard.superseded{opacity:.55}
+.ocard.declined .oprice,.ocard.withdrawn .oprice,.ocard.superseded .oprice{text-decoration:line-through;text-decoration-thickness:1px}
+@media(max-width:800px){.tray{padding-left:12px;padding-right:12px;grid-template-columns:repeat(4,minmax(0,1fr))}}
+
+/* ---------- Rolvo Wallet (clients) ---------- */
+.wlink{font-size:12.5px;color:var(--muted)} .wlink:hover{color:var(--fg)}
+.ocard .ofoot{display:flex;justify-content:space-between;gap:12px;font-size:12.5px;color:var(--muted)}
+.ocard .ofoot .link{color:var(--fg)}
+
+/* v29 · links in a conversation, the product card (ui.js bubbleBody), and wallet actions side by side */
+.mlink{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:2px;overflow-wrap:anywhere}
+.msg .bub.product{display:grid;gap:8px;white-space:normal;min-width:min(260px,64vw)}
+.plabel{font-size:12px;opacity:.6}
+.pcard{display:grid;gap:2px;padding:10px 12px;border-radius:12px;background:rgba(38,37,30,.05);text-decoration:none;transition:background .15s}
+.pcard:hover{background:rgba(38,37,30,.09)}
+.pcard b{font-weight:500;font-size:15px}
+.pcard span{font-size:12.5px;opacity:.65;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.msg.me .pcard{background:rgba(255,255,255,.12)} .msg.me .pcard:hover{background:rgba(255,255,255,.18)}
+.pnote{white-space:pre-wrap;font-size:14px}
+.pfacts .mlink{color:var(--fg)}
+.acct-wallet .wcard.main .row{gap:8px;flex-wrap:wrap}
+.tray{grid-template-columns:repeat(5,minmax(0,92px))}
+@media(max-width:800px){.tray{grid-template-columns:repeat(5,minmax(0,1fr))}}

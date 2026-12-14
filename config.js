@@ -10,8 +10,8 @@ const CONFIG = {
   codeLength: 6,            // digits in the email / SMS code; must match Supabase → Authentication → Email / Phone → OTP length
   stripePk: "",             // pk_test_… — card payments through the Stripe Payment Element
   paypalClientId: "",       // PayPal REST app client id (sandbox first)
-  beta: true,               // beta testing: a project can be started, but opening its conversation shows a window saying we received it (ui.js openBetaWindow)
-  betaContact: "janezzz@stanford.edu",   // shown in that window: who to email with questions. During beta the team follows up by hand
+  beta: false,              // true = beta testing: a project can be started, but opening its conversation shows a window saying we received it (ui.js openBetaWindow). Off since 2026-12-13: chat and wallet are open
+  betaContact: "janezzz@stanford.edu",   // shown in the beta window (only while beta is true): who to email with questions
   mcpUrl: "",               // https://mcp.rolvo.market/mcp — Connect to your AI (server/mcp/worker.js). Empty = the page says "Opening soon"
   posthogKey: "phc_vKk3XmaiSEiobL6oZVq8WCGnDnjbuXVoYNyzRHpZYYRW",           // phc_… — PostHog project API key (public). Empty = no analytics: nothing is loaded or sent (analytics.js)
   posthogHost: "https://us.i.posthog.com",   // or https://eu.i.posthog.com for an EU project
