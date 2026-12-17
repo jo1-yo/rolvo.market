@@ -63,7 +63,13 @@ const loginText = l => l.provider === "google" ? "Google" : l.provider === "phon
 const Live = {
   rows: null, logins: null, error: null, loading: null, at: null,
   on: () => LIVE.auth,
-  reset(){ this.rows = this.logins = this.error = this.loading = this.at = null; },
+  money: null, moneyError: null, moneyBusy: false,   // market_admin_money: totals, held order forms, withdrawals, ledger
+  loadMoney(force){
+    if (!this.on() || this.moneyBusy || (this.money && !force) || (this.moneyError && !force)) return; this.moneyBusy = true;
+    Auth.client().rpc("market_admin_money").then(({ data, error }) => { this.moneyBusy = false; this.money = data || null;
+      this.moneyError = !error ? null : ["PGRST202", "42883"].includes(error.code) ? "The wallet isn't in the database yet: run server/market.sql." : error.message; render(); });
+  },
+  reset(){ this.money = this.moneyError = null; this.rows = this.logins = this.error = this.loading = this.at = null; },
   load(force){
     if (!this.on()) return;
     if (force) this.reset();
@@ -154,7 +160,39 @@ function vOrders(s, q){
 }
 
 /* ---------- payments ---------- */
+/* Live: money comes from the database ledger, never from this browser. Acting on it goes through functions that check for an admin. */
+async function moneyDo(btn, fn, args, ok){ btn.disabled = true; const { error } = await Auth.client().rpc(fn, args); if (error){ btn.disabled = false; return toast(error.message); } closeSheet(); toast(ok); Live.loadMoney(true); }
+function moneyHead(s, title, sub){
+  Live.loadMoney(); const M = Live.money;
+  s.append(A.title(title, sub, h("button", { class: "btn small", onclick: () => Live.loadMoney(true) }, "Refresh")));
+  if (!M) s.append(h("p", { class: "hint" }, Live.moneyError || "Loading from the database…"));
+  else if (M.mode !== "live") s.append(h("p", { class: "notice warn" }, h("b", null, "Wallet mode: " + M.mode + ". "), "These figures are not real money."));
+  return M;
+}
+function vLivePayments(s){
+  const M = moneyHead(s, "Payments", "What clients paid by card, and the orders Rolvo is holding money for."); if (!M) return;
+  const held = A.sum(M.held, x => Number(x.price));
+  const refund = x => openSheet([phead("Refund " + money(x.price), x.title), h("p", null, "The money goes back to " + (x.client || "the client") + "'s Rolvo wallet and the order closes. To return it to their card, refund the payment in the Stripe dashboard afterwards; the wallet follows by itself."),
+    h("button", { class: "btn primary big", type: "button", onclick: e => moneyDo(e.currentTarget, "market_offer_refund", { p_msg: x.id }, "Refunded to the wallet.") }, "Refund to wallet")]);
+  s.append(A.kpis([[money(Number(M.paid_in)), "Paid in by card", "after refunds and disputes"], [money(held), "Held", M.held.length + (M.held.length === 1 ? " order" : " orders")], [money(Number(M.wallets)), "In wallets"], [money(Number(M.fees)), "Platform fees"]]),
+    h("div", { style: { marginTop: "34px" } }, h("span", { class: "eyebrow" }, "Held orders"),
+      A.table([{ l: "Paid" }, { l: "Order" }, { l: "Client" }, { l: "Creator" }, { l: "State" }, { l: "Amount", right: 1 }, { l: "" }],
+        M.held.map(x => h("tr", null, A.td(when(x.paid_at), { cls: "muted" }), A.td(x.title), A.td(x.client || "—"), A.td(x.creator || "—"), A.td(x.changes_at ? "Changes requested" : x.delivered_at ? "Delivered" : "In production"), A.td(money(x.price), { right: 1 }), A.td(h("button", { class: "btn small", onclick: () => refund(x) }, "Refund")))), "Nothing is held right now.")),
+    h("div", { style: { marginTop: "34px" } }, h("span", { class: "eyebrow" }, "Ledger · latest 200"),
+      A.table([{ l: "When" }, { l: "Account" }, { l: "What" }, { l: "Reference" }, { l: "Amount", right: 1 }],
+        M.rows.map(r => h("tr", null, A.td(when(r.created_at), { cls: "muted" }), A.td(r.email || "—"), A.td(Wallet.what(r)), A.td(h("code", { class: "ref" }, r.ref || "—")), A.td((r.amount < 0 ? "−" : "+") + money(Math.abs(r.amount)), { right: 1 }))), "No money has moved yet.")));
+}
+function vLivePayouts(s){
+  const M = moneyHead(s, "Payouts", "Withdrawals creators asked for. Send the money by hand, then mark it sent. Returned puts it back in their wallet."); if (!M) return;
+  const wait = M.payouts.filter(x => !x.status);
+  const sent = x => { const ref = h("input", { class: "i", maxlength: "200", placeholder: "Bank or Stripe reference" }); openSheet([phead("Sent " + money(x.amount), x.email || ""), field("Reference", ref), h("button", { class: "btn primary big", type: "button", onclick: e => ref.value.trim() ? moneyDo(e.currentTarget, "market_payout_settle", { p_id: x.id, p_status: "sent", p_ref: ref.value.trim() }, "Marked as sent.") : toast("Add the transfer's reference.") }, "Mark as sent")]); };
+  s.append(A.kpis([[money(A.sum(wait, x => Number(x.amount))), "Waiting to be sent", wait.length + (wait.length === 1 ? " request" : " requests")], [money(A.sum(M.payouts.filter(x => x.status === "sent"), x => Number(x.amount))), "Sent"]]),
+    A.table([{ l: "Asked" }, { l: "Creator" }, { l: "State" }, { l: "Amount", right: 1 }, { l: "" }],
+      M.payouts.map(x => h("tr", null, A.td(when(x.at), { cls: "muted" }), A.td(h("div", null, x.name || "—", h("small", { class: "dim", style: { display: "block" } }, x.email || ""))), A.td(x.status ? x.status + (x.ref ? " · " + x.ref : "") : "Waiting"), A.td(money(x.amount), { right: 1 }),
+        A.td(x.status ? null : h("div", { class: "row" }, h("button", { class: "btn small primary", onclick: () => sent(x) }, "Mark sent"), h("button", { class: "btn small quiet", onclick: e => moneyDo(e.currentTarget, "market_payout_settle", { p_id: x.id, p_status: "returned" }, "Returned to their wallet.") }, "Return"))))), "No withdrawals yet."));
+}
 function vPayments(s, q){
+  if (Live.on()) return vLivePayments(s);
   const all = DB.state.payments, L = DB.state.ledger;
   const hasPP = all.some(p => p.method === "paypal");
   const P = all.slice().reverse().filter(p => !q.s || p.method === q.s);
@@ -172,6 +210,7 @@ function vPayments(s, q){
 
 /* ---------- payouts ---------- */
 function vPayouts(s){
+  if (Live.on()) return vLivePayouts(s);
   const W = wallets().filter(([c, w]) => w.earned || w.pending || c.payout).sort((a, b) => b[1].available - a[1].available);
   const out = DB.state.ledger.filter(t => t.type === "payout").slice().reverse();
   s.append(A.title("Payouts", "What creators have earned, what they can withdraw, and what they've taken out. Bank and card details stay at Stripe."),

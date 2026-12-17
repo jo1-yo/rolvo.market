@@ -36,7 +36,7 @@ export function loadPayments(env = {}, routes = []){
     return out instanceof Response ? out : new Response(JSON.stringify(out), { status: 200 });
   };
   const ctx = vm.createContext({
-    console, crypto, TextEncoder, Response, URLSearchParams, btoa, Date, Math, Number, JSON, Object, String, Error, Promise,
+    console, crypto, TextEncoder, Response, URLSearchParams, URL, btoa, Date, Math, Number, JSON, Object, String, Error, Promise,
     fetch: fetchStub,
     Deno: { env: { get: k => env[k] }, serve: h => { handler = h; } },
   });
@@ -44,7 +44,7 @@ export function loadPayments(env = {}, routes = []){
   const post = async (body, headers = {}) => {
     const raw = typeof body === "string" ? body : JSON.stringify(body);
     const res = await handler(new Request("https://fn.test/payments", { method: "POST", headers, body: raw }));
-    return { status: res.status, body: await res.json() };
+    return { status: res.status, body: await res.json(), headers: res.headers };
   };
   return { post, calls, get: name => vm.runInContext(name, ctx) };
 }

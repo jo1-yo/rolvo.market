@@ -6,6 +6,7 @@
 <title>Rolvo Admin</title>
 <meta name="description" content="Escrow ledger, creator discovery, disputes.">
 <meta name="theme-color" content="#f7f7f4">
+<meta http-equiv="Content-Security-Policy" content="script-src 'self' https://cdn.jsdelivr.net https://js.stripe.com https://accounts.google.com https://www.paypal.com https://us.i.posthog.com https://us-assets.i.posthog.com blob: 'wasm-unsafe-eval'; object-src 'none'; base-uri 'self'; form-action 'self'"><!-- only scripts from these places run: no inline script, so injected HTML can't execute -->
 <meta name="referrer" content="no-referrer"><!-- X video CDN refuses cross-site referers; YouTube iframes set their own policy -->
 <link rel="icon" type="image/png" href="../media/rolvo-mark.png">
 <link rel="stylesheet" href="../styles.css">

@@ -10,7 +10,7 @@ A marketplace for AI filmmakers. Clients find the person who made a film they li
 
 ## Status at a glance
 
-Beta ended on 2026-12-13 (`beta: false` in `config.js`): the chat and the wallet are open. Sign-in and accounts are real and shared (Supabase). Signed in on the live site, a conversation, its order forms and both wallets live in the database, so the client and the creator see the same thing on their own devices. Money is in **demo mode** until Stripe keys are set (see [Turning on chat and real top-ups](#turning-on-chat-and-real-top-ups)). The older order flow (deposit, first cut, revisions, balance) still lives in each browser and is used only for conversations that are not in the database.
+Beta ended on 2026-12-13 (`beta: false` in `config.js`): the chat and the wallet are open. Sign-in and accounts are real and shared (Supabase). Signed in on the live site, a conversation, its order forms and both wallets live in the database, so the client and the creator see the same thing on their own devices. Signed-in accounts never see pretend money: until Stripe is connected their wallet says "Payments open soon" (see [Turning on chat and real payments](#turning-on-chat-and-real-payments)). The older order flow (deposit, first cut, revisions, balance) still lives in each browser and is used only for conversations that are not in the database.
 
 | Piece | State | What's missing (details in [What's not done](#whats-not-done)) |
 | --- | --- | --- |
@@ -19,12 +19,12 @@ Beta ended on 2026-12-13 (`beta: false` in `config.js`): the chat and the wallet
 | Sign-in: email codes | ✅ Live (sent from a Gmail account as "Rolvo Market") | A sender on rolvo.market (e.g. Resend) |
 | Sign-in: phone codes | 🟡 Hidden live (`smsCodes: false`); demo shows the code on screen | A paid SMS provider |
 | Accounts in the database | ✅ Live: `market_profiles`, `market_logins`. One email can be a client and a creator | — |
-| Admin: Overview, Clients, Creators | ✅ Live, read from the database; Verify writes to it | Orders, Payments and Trust views still read the browser's own data |
-| Wallet, both sides (client: Account → Wallet; creator: Wallet) | 🟡 Code done. Add funds, pay an order form, release to the creator minus the 10% fee, creator requests a withdrawal. Runs as a demo ledger until the SQL below is run and Stripe is connected | Run `market.sql` (Parts 5 and 6) in Supabase; Stripe keys; the payments function deployed; `wallet_mode` set to `test` or `live`. Parts 5 and 6 have not been run against a real Postgres |
+| Admin: Overview, Clients, Creators, Payments, Payouts | ✅ Read from the database; Verify writes to it. Payments and Payouts need `market.sql` Part 7 | Orders and Trust views still read the browser's own data |
+| Wallet, both sides (client: Account → Wallet; creator: Wallet) | 🟡 Code done: add funds, pay an order form, release minus the 10% fee, request a withdrawal. `market.sql` was run against a local Postgres with a full order and the abuse cases; not yet on the live project or against Stripe | Run `market.sql`; Stripe keys; the payments function deployed; `wallet_mode` |
 | Chat between client and creator | 🟡 Open. In the database with Realtime when both are signed in (`chat.js`, `market.sql` Part 3): text, links, a product-link card, order forms. Clicked through with a stand-in database client, not yet with two real accounts on the live project | Run the current `market.sql`; an admin confirms each claimed creator profile (Admin → Creators) before client messages reach it; email notice for a new message |
-| Payments in: card through Stripe (order amount + card fee) | 🟡 Code done, demo mode | Supabase function deployed, Stripe test keys, server-side order amounts |
-| Creator wallet: balance, payout method, withdrawals (Stripe Connect) | 🟡 Demo works; live code written, never run against Stripe | Stripe account with Connect enabled, function deployed, orders in the database |
-| Escrow, revisions, contract breaks | 🟡 Working in the browser ledger, for browser-only conversations | Database conversations use order forms and release instead; deliveries for them are not built |
+| Payments in: card through Stripe (order amount + card fee) | 🟡 Code done. An accepted order form is paid by card or from the wallet; the price comes from the database and only Stripe's webhook moves the ledger | A run with Stripe test keys, then live keys |
+| Creator payouts (Stripe Connect) | 🟡 Withdrawals are sent by hand from Admin → Payouts. The Connect code is written, never run | Stripe account with Connect enabled; releases moved to the server |
+| Delivery | 🟡 In the chat: deliver a link, ask for changes, release, refund. The older browser flow (deposit, first cut, revisions) is kept for browser-only conversations | File storage and server-side watermarks |
 | Match a reference (client `#/match`, "Start from a video you like") | ✅ Live. Takes a link, a file or a sentence; needs an account | Other sites' videos can't be read; category guess is rough; phone speed untested |
 | Favourites and Orders pages (client) | ✅ Live | Saved in the browser only; they don't follow an account to another device |
 | Creators: 418 in the data, 362 shown (those with a film or a cover image), 20 featured first | ✅ Live, all unclaimed | Outreach. "Copy invite" copies a message; Rolvo sends no email |
@@ -35,7 +35,7 @@ Beta ended on 2026-12-13 (`beta: false` in `config.js`): the chat and the wallet
 | `@claude` in a PR or issue comment | 🟡 Workflow in place, skips itself | Repo secret `ANTHROPIC_API_KEY` (see [How we work](#how-we-work)). The automatic PR review was removed: with no key it showed a green tick without reading anything |
 | Select showcase (`select/`) | ✅ Live | — |
 
-**Open pull requests (2026-12-13):** this session's branch `session-1213` carries what was draft #22 (database chat, order forms, wallet) merged onto `main`, plus beta off, product links, the two-sided wallet, release and the 10% fee; #22 can be closed once it merges. #53 to #56 are small fixes to the browser order flow and are independent.
+**Open pull requests (2026-12-16):** #53 to #56 are small fixes to the browser order flow. #53 also edits `pay.js`.
 
 ## Repo map
 
@@ -141,8 +141,8 @@ Escrow per order (browser order flow): `escrow.deposit` is `none | held | releas
 4. **Save** films and creators to **Favourites**; follow projects in **Orders** (In progress / Finished).
 5. **Start a project** from a creator's profile: a name, an optional **product link** (what the film is for) and the job. It opens a chat with the creator.
 6. **Talk and agree in the chat.** Messages go back and forth; web addresses are clickable; the + opens tools: **Order form** (what is made, kind, price, pay with), **Product link** (a card with the address and a note), **Wallet**, Details. If the creator hasn't joined, the chat says the message is saved and not delivered yet.
-7. **Pay an accepted order form from the wallet** (add funds by card first). Rolvo holds the money. One conversation can carry several forms, e.g. a flat fee now and a bonus later.
-8. **Release** the payment when the work is right: the creator's wallet gets the price minus the 10% platform fee.
+7. **Pay an accepted order form** by card, or from the wallet. Rolvo holds the money. One conversation can carry several forms, e.g. a flat fee now and a bonus later. An accepted form nobody has paid can be cancelled by either side.
+8. **Deliver, change, release.** The creator delivers a link; the client asks for changes or releases. On release the creator's wallet gets the price minus the 10% platform fee. Before release the creator (or an admin) can refund the client's wallet.
 9. Browser-only conversations (demo mode, or signed out of the database) still use the older flow: deposit, watermarked first cut, revisions, balance, clean master, reviews.
 
 **Match a reference** (`#/match`, the "Start from a video you like" bar on the home page; needs an account). The client gives a video they like and gets films that look like it.
@@ -268,23 +268,23 @@ Favourites, the older order flow and creator approval are still browser-only (se
 - A product link is ordinary message text in a fixed shape (`Product link`, the address, an optional note), drawn as a card; the link given when the project starts is kept in the chat's `meta`. Only `http(s)` addresses become links, and they open in a new tab.
 - If Part 3 hasn't been run, or in demo mode, conversations stay in the browser as before, and live they carry a line saying the other side can't see them.
 
-### Turning on chat and real top-ups
+### Turning on chat and real payments
 
 In this order. Steps 1 and 2 make the chat real; 3 to 7 make the money real.
 
-1. Supabase → SQL editor: run the whole of [`server/market.sql`](server/market.sql) again (safe to repeat). It adds order forms, the wallet ledger, release, the fee and withdrawal requests.
+1. Supabase → SQL editor: run the whole of [`server/market.sql`](server/market.sql) again (safe to repeat). It adds order forms, the wallet ledger, card payments, delivery, release, refunds and withdrawal requests.
 2. For each creator who signs up and claims a listed profile: Admin → Creators → Creator accounts → **Confirm**. Until then a client's messages to that profile are stored and not delivered.
-3. Stripe (the company account): copy the publishable key into `stripePk` in `config.js`, and set `paymentsUrl` to `https://<ref>.supabase.co/functions/v1/payments`.
+3. Stripe (the company account): copy the publishable key into `stripePk` in `config.js`. `paymentsUrl` is already set.
 4. Deploy the function and give it the secret key (never in the repo):
    ```bash
    supabase functions deploy payments --no-verify-jwt
    supabase secrets set STRIPE_SECRET_KEY=sk_... STRIPE_WEBHOOK_SECRET=whsec_... ALLOWED_ORIGIN=https://rolvo.market
    ```
-5. Stripe → Developers → Webhooks: send `payment_intent.succeeded` to the same URL; its signing secret is `STRIPE_WEBHOOK_SECRET`.
+5. Stripe → Developers → Webhooks: send `payment_intent.succeeded`, `charge.refunded`, `charge.dispute.created` and `charge.dispute.closed` to the same URL; its signing secret is `STRIPE_WEBHOOK_SECRET`.
 6. Say what kind of money the wallet holds: `update market_settings set value = 'test' where key = 'wallet_mode';` with test keys. Add funds with card `4242 4242 4242 4242` and check the balance moves.
-7. Real money: live keys in steps 3 to 5, `supabase secrets set WALLET_LIVE=true`, and `wallet_mode` = `live`. Only wallet top-ups run with live keys: the amount credited is what Stripe's webhook says was collected, never a number from the browser. Paying an order by card directly still refuses live keys.
+7. Real money: live keys in steps 3 to 5, `supabase secrets set WALLET_LIVE=true`, and `wallet_mode` = `live`. All three must agree or the function refuses. A refund or dispute in the Stripe dashboard takes the money back out of the wallet by itself.
 
-Withdrawals are requests for now: the creator's balance drops at once and the team sends the money by hand. Stripe Connect payouts (below) are written and have never been run.
+Withdrawals are requests for now: the creator's balance drops at once, the team sends the money by hand and marks it in Admin → Payouts. Stripe Connect payouts (below) are written and have never been run.
 
 
 **Payments and payouts (Stripe + Stripe Connect)**
@@ -316,22 +316,14 @@ Stripe setup, done by whoever legally owns the account (in the US an individual 
 
 Card numbers never touch Rolvo: Stripe's Payment Element and PayPal's buttons collect them. The server part is one Supabase Edge Function, [`server/functions/payments`](server/functions/payments/index.ts).
 
-1. Run [`server/market.sql`](server/market.sql) in the Supabase SQL editor.
-2. Deploy the function:
-   ```bash
-   supabase functions deploy payments --no-verify-jwt
-   supabase secrets set STRIPE_SECRET_KEY=sk_test_... STRIPE_WEBHOOK_SECRET=whsec_... ALLOWED_ORIGIN=https://rolvo.market
-   ```
-3. In config.js set `stripePk` (`pk_test_...`) and `paymentsUrl` (`https://<ref>.supabase.co/functions/v1/payments`). Supabase sign-in must be live too: payouts identify the creator by their session.
-4. In Stripe → Developers → Webhooks, point `payment_intent.succeeded` at the same URL.
-5. Test with Stripe card `4242 4242 4242 4242`. For payouts, onboard a test creator with Stripe's test identity values and the test debit card `4000 0566 5566 5556`.
+To switch payments on, follow [Turning on chat and real payments](#turning-on-chat-and-real-payments). For Connect payouts, onboard a test creator with Stripe's test identity values and the test debit card `4000 0566 5566 5556`.
 
 **Before real money**
 
-- The function trusts the amount from the browser only in test/sandbox mode. It refuses `sk_live_` keys and `PAYPAL_ENV=live` until orders are written to `market_orders` and `ORDERS_IN_DB=true`, so amounts come from the server.
-- The Stripe Connect code (onboarding, balance, withdraw, release) has been written but **never run against Stripe**; expect fixes on first test. `connect_release` trusts the browser and is test-mode only. Real releases need order state changes to run on the server.
-- A client and a creator on two different devices can't share an order yet, because orders live in each browser. This blocks real payments more than anything else.
-- The function is deployed with `--no-verify-jwt` because Stripe's webhook has no Supabase session. The payout actions check the caller's session themselves; `stripe_intent` and the PayPal actions don't know who is calling. Once orders are in the database, each of them must check that the caller is that order's client.
+- Run one full order with test keys: pay, deliver, ask for changes, release, withdraw, then a refund and a dispute from the Stripe dashboard.
+- The older browser-only orders (`stripe_intent`, PayPal, `connect_release`) take their amount from the browser, so they refuse live keys always.
+- The function is deployed with `--no-verify-jwt` because Stripe's webhook has no Supabase session. Every other action checks the caller's session itself.
+- The terms page still describes the older deposit and first-cut flow. Bring it in line with pay in full, held, released.
 - More in [Security model and known gaps](#security-model-and-known-gaps).
 - Accounts (sign-ups, sign-ins, onboarding answers) are stored in Supabase once it's configured. Orders, chats, deliveries and the ledger still live in the browser. Moving the rest of `store.js` onto Supabase tables is the next step; each method maps onto one table or RPC.
 
@@ -374,13 +366,19 @@ What is enforced today, and where:
 | People can't make themselves admin or verified, or change their email | Column grants; `market_enter` never sets admin; `market_set_verified` is admin-only |
 | The admin console opens only for admins | `market_enter('admin')` raises for anyone else |
 | No secret key in the repo | `scripts/check.mjs` on every PR |
-| Live payment keys can't be used while amounts come from the browser | The payments function refuses `sk_live_` and `PAYPAL_ENV=live` until `ORDERS_IN_DB=true` |
+| A card payment is worth what the database says, never what the browser says | `offer_intent` reads the price from the order form; only the signed Stripe webhook writes the ledger |
+| Live keys need three switches to agree | Key type, `WALLET_LIVE=true` and `wallet_mode` in the payments function; browser-priced actions refuse live keys |
+| Earnings can't be withdrawn after they are spent | `market_withdrawable`: the smaller of earnings and balance |
+| Stolen-card testing is slowed | 10 card attempts an hour and 30 a day per account (`market_card_attempts`) |
+| Scripts load only from the sites Rolvo uses | Content-Security-Policy in each page; the Supabase script is pinned by hash |
 
-Known gaps, none exploitable for money today because no payment key is live. Each one has to be closed before it is:
+Known gaps:
 
 - **`local_id` and `creator_local_id` are written by the account's owner.** They say which browser record or listed profile an account claims to be; they don't prove it. `connect_release` finds the creator to pay by `creator_local_id`, so it must stay test-only. Orders need the creator's account id (`uuid`), set by an admin-confirmed claim.
 - **`market_orders` isn't ready for use.** `creator_id` is text, so no policy can let a creator read their own orders; `status` accepts any text; `market_payments.order_id` doesn't reference an order.
-- **`stripe_intent`, `paypal_create` and `paypal_capture` don't identify the caller** (see [Before real money](#going-live)). `connect_release` accepts any signed-in account and an amount from the browser.
+- **`connect_release` accepts any signed-in account and an amount from the browser.** It refuses live keys.
+- **GitHub Pages can't send security headers,** so clickjacking protection (`frame-ancestors`) needs a proxy such as Cloudflare in front.
+- **Delivery is a link.** The client can download it before releasing.
 - **One `verified` flag serves both sides** of an account. Verifying a company as a client also marks the same login verified as a creator.
 - **Recorded amounts differ by method:** a Stripe payment is recorded as the order amount, a PayPal one as the amount charged (order amount plus fee).
 - **The local store and the database can disagree.** The browser's copy is the working copy and is pushed to `market_profiles` after each change; the database copy only fills gaps on sign-in.
@@ -396,9 +394,9 @@ In rough priority order. Each item says where the work goes.
 - [ ] Move the rest of `store.js` from `localStorage` to Supabase tables with row-level security: orders, messages, deliveries, payments, ledger, reviews, breaks, favourites, creator claims. Keep the `DB` method names; swap their bodies for queries/RPCs. Today **each browser has its own data**, so a creator never sees the project a client started. Conversations, order forms and wallets are in the database since 2026-12-13; the older order flow is not.
 - [x] Chat back on (`beta: false`, 2026-12-13).
 - [ ] Move uploaded cuts from IndexedDB to Supabase Storage (or Mux / Cloudflare Stream) with signed, expiring URLs.
-- [x] Chats in Supabase with Realtime (`chat.js`, `market.sql` Part 3), order forms in the chat (Part 4), links and product-link cards. Left: a run with two real accounts on the live project; deliveries for database chats; an admin view of chats waiting on creators who haven't joined; email notice for a new message.
-- [x] Wallet for both sides, release with the 10% platform fee, withdrawal requests (`market.sql` Parts 5 and 6, `Wallet` in `pay.js`). Left: run the SQL on the live project; Stripe keys and the deployed function for real top-ups; an admin list of withdrawal requests (today: `select * from market_wallet_ledger where kind = 'payout'`) and sending them (by hand, then Stripe Connect); refunds of a paid form that is never delivered (by hand: an `adjust` row); legal review of holding customer balances before large volume.
-- [ ] Admin Orders, Payments and Trust views from the database. (Accounts already are: the database only returns other people's rows to `role = 'admin'`, so editing `adminEmails` in the browser shows nothing real.)
+- [x] Chats in Supabase with Realtime (`chat.js`, `market.sql` Part 3), order forms in the chat (Part 4), links and product-link cards. Left: a run with two real accounts on the live project; an admin view of chats waiting on creators who haven't joined; email notice for a new message.
+- [x] Wallet for both sides, release with the 10% platform fee, withdrawal requests (`market.sql` Parts 5 and 6, `Wallet` in `pay.js`). Left: run the SQL on the live project; Stripe keys and the deployed function for real top-ups; sending withdrawals through Stripe Connect; legal review of holding customer balances before large volume.
+- [ ] Admin Orders and Trust views from the database. (Accounts already are: the database only returns other people's rows to `role = 'admin'`, so editing `adminEmails` in the browser shows nothing real.)
 
 **1b. Matching and the creator side of the market**
 - [ ] Client briefs that creators can see and answer. Needs a `briefs` table first (data is per browser today), a weekly cap on outreach, and new copy for the creator landing page, which says clients don't post jobs.
@@ -413,9 +411,9 @@ In rough priority order. Each item says where the work goes.
 - [ ] Move email codes off Gmail to a sender on rolvo.market (e.g. Resend, `noreply@rolvo.market`). Gmail allows about 500 a day.
 
 **3. Payments**
-- [ ] Deploy `server/functions/payments`, set Stripe and PayPal **test** keys, add the Stripe webhook, run a full test order.
-- [ ] Compute amounts on the server from `market_orders` (`ORDERS_IN_DB=true`). Until then the function refuses live keys.
-- [ ] Real refunds through Stripe / PayPal (today a refund is a ledger entry).
+- [ ] Deploy `server/functions/payments`, set Stripe **test** keys, add the webhook, run a full test order.
+- [x] Amounts come from the database (`offer_intent`).
+- [ ] Refund to the card from the admin console (today: refund in the Stripe dashboard, the wallet follows).
 - [ ] Creator payouts: first test run of the Stripe Connect flow in test mode; server-side releases; refunds through Stripe (today a refund is only a ledger entry); a route for creators in countries Stripe can't pay; tax forms.
 - [ ] Receipts and invoices; sales tax / VAT.
 - [ ] Type-check the Deno function in CI (`deno check`). It's parsed and its behaviour is tested with stubs (`tests/payments.test.mjs`), but its types aren't checked.
@@ -460,7 +458,7 @@ A call with a startup client who already buys UGC videos through a creator platf
 - With about 30 creators ready, they expect more startups and merchants to try it: the model already works for UGC.
 
 **Agreed next steps**
-- [x] Platform usable: chat open, product links, wallet, order forms, release with the fee (this session; needs the steps in [Turning on chat and real top-ups](#turning-on-chat-and-real-top-ups) on the live project).
+- [x] Platform usable: chat open, product links, wallet, order forms, release with the fee (this session; needs the steps in [Turning on chat and real payments](#turning-on-chat-and-real-payments) on the live project).
 - [ ] Connect Stripe.
 - [ ] Onboard the creators who replied to outreach first, and tell every creator contacted that the conversation now happens on Rolvo. Then onboard the client and message them when it works.
 

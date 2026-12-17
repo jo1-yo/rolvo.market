@@ -4,7 +4,7 @@ Instructions for AI coding agents (Claude Code, Codex, Cursor, Copilot…) and h
 
 ## What this is
 
-Rolvo: a marketplace for AI filmmakers. Static site on GitHub Pages, no build step. The marketplace is the repo root (client site at `/`, creator site in `creator/`, admin in `admin/`); `market/` holds only forwarding pages for old links. Sign-in and accounts are live on Supabase. Signed in, conversations, order forms and both wallets are in the database (`chat.js`, `market.sql` Parts 3 to 6); the older order flow and favourites still live in the browser (`localStorage` + IndexedDB), and payments run in demo mode until keys are set in `config.js`. Without keys every piece falls back to demo mode.
+Rolvo: a marketplace for AI filmmakers. Static site on GitHub Pages, no build step. The marketplace is the repo root (client site at `/`, creator site in `creator/`, admin in `admin/`); `market/` holds only forwarding pages for old links. Sign-in and accounts are live on Supabase. Signed in, conversations, order forms and both wallets are in the database (`chat.js`, `market.sql` Parts 3 to 7); the older order flow and favourites still live in the browser (`localStorage` + IndexedDB), and a signed-in account sees "Payments open soon" until Stripe is connected. Without any keys every piece falls back to demo mode.
 
 ## Hard rules
 

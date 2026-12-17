@@ -173,15 +173,18 @@ const Chat = {
     const other = first(otherOf(o, u.id).name);
     return list.map(m => {
       if (m.kind === "offer" && m.data){ const d = m.data, mine = m.side === side, open = d.status === "pending", due = d.status === "accepted" && !d.paid_at, tag = d.paid_at && d.paid_mode !== "live" ? " · " + d.paid_mode : "";
-        const held = !!d.paid_at && !d.released_at;   // paid, and Rolvo is holding it until the client releases it
+        const held = !!d.paid_at && !d.released_at && !d.refunded_at;   // paid, and Rolvo is holding it until the client releases it
         const act = (label, ans, cls) => h("button", { class: "btn small " + (cls || ""), onclick: e => { e.currentTarget.disabled = true; this.answer(m, ans); } }, label);
         const change = h("button", { class: "btn small", onclick: () => this.form(o, d) }, "Change");
         return offerCard(d, { status: d.status, mine, who: DB.nameOf(m.side === "client" ? o.clientId : o.creatorId), at: m.created_at, other,
-          label: d.released_at ? (side === "creator" ? "Released · " + money(Number(d.net)) + " to your wallet" : "Released") + tag : d.paid_at ? "Paid · held by Rolvo" + tag : due ? (side === "client" ? "Accepted · payment due" : "Accepted · waiting for payment") : null,
-          btns: due && side === "client" ? [h("button", { class: "btn primary small", onclick: e => this.pay(o, m, e.currentTarget) }, "Pay " + money(d.price))]
-            : held && side === "client" ? [h("button", { class: "btn primary small", onclick: () => this.release(o, m) }, "Release to " + other)]
+          label: d.released_at ? (side === "creator" ? "Released · " + money(Number(d.net)) + " to your wallet" : "Released") + tag : d.refunded_at ? "Refunded" + tag : held && d.changes_at ? "Changes requested" + tag : held && d.delivered_at ? "Delivered · v" + d.version + tag : d.paid_at ? "Paid · held by Rolvo" + tag : due ? (side === "client" ? "Accepted · payment due" : "Accepted · waiting for payment") : null,
+          btns: due && side === "client" ? [h("button", { class: "btn primary small", onclick: e => this.pay(o, m, e.currentTarget) }, "Pay " + money(d.price)), act("Cancel", "cancel", "quiet")]
+            : due ? [act("Cancel", "cancel", "quiet")]
+            : held && side === "client" ? [h("button", { class: "btn small" + (d.delivered_at ? " primary" : ""), onclick: () => this.release(o, m) }, "Release to " + other), d.delivered_at && !d.changes_at ? h("button", { class: "btn small", onclick: () => this.changesForm(o, m) }, "Ask for changes") : null].filter(Boolean)
+            : held ? [h("button", { class: "btn primary small", onclick: () => this.deliverForm(o, m) }, d.delivered_at ? "Deliver a new version" : "Deliver"), h("button", { class: "btn quiet small", onclick: () => this.refundForm(o, m) }, "Refund")]
             : !open ? [] : mine ? [change, act("Withdraw", "withdraw", "quiet")] : [act("Accept", "accept", "primary"), change, act("Decline", "decline", "quiet")],
-          foot: due && side === "client" && d.method === "wallet" && Wallet.data ? h("div", { class: "ofoot" }, h("span", null, "Wallet " + money(Wallet.data.balance) + (Wallet.tag(Wallet.data.mode) ? " · " + Wallet.tag(Wallet.data.mode).toLowerCase() : "")), h("button", { class: "link", type: "button", onclick: () => Wallet.sheet(() => this.paint()) }, "Add funds")) : null }); }
+          foot: d.delivery_url && cleanUrl(d.delivery_url) ? h("div", { class: "ofoot", style: { flexDirection: "column", alignItems: "flex-start" } }, outLink(cleanUrl(d.delivery_url), "Open version " + d.version + " · " + linkHost(d.delivery_url)), d.delivery_note ? h("span", null, d.delivery_note) : null)
+            : due && side === "client" && d.method === "wallet" && Wallet.data && Wallet.data.mode !== "off" ? h("div", { class: "ofoot" }, h("span", null, "Wallet " + money(Wallet.data.balance) + (Wallet.tag(Wallet.data.mode) ? " · " + Wallet.tag(Wallet.data.mode).toLowerCase() : "")), h("button", { class: "link", type: "button", onclick: () => Wallet.sheet(() => this.paint()) }, "Add funds")) : null }); }
       if (m.side === "system") return h("div", { class: "msg sys" }, h("div", { class: "bub" }, m.body));
       const mine = m.side === side, who = DB.nameOf(m.side === "client" ? o.clientId : o.creatorId);
       const st = !mine ? null : m.failed ? h("button", { class: "st link", type: "button", onclick: () => this.deliver(o.id, m) }, m.failed + " · Retry")
@@ -211,10 +214,10 @@ const Chat = {
   /* The strip on top of a chat: the order as it stands. The newest open or accepted order form wins over the opening offer. */
   pinned(o){
     const forms = (this.msgs[o.id] || []).filter(m => m.kind === "offer" && m.data && ["pending", "accepted"].includes(m.data.status));
-    const side = this.side(), f = forms.filter(m => !m.data.released_at).pop() || forms.pop(), d = f && f.data;   // a form still in play wins over one already settled
+    const side = this.side(), f = forms.filter(m => !m.data.released_at && !m.data.refunded_at).pop() || forms.pop(), d = f && f.data;   // a form still in play wins over one already settled
     const price = d ? d.price : o.price;
     const fact = !d ? (o.price ? (side === "client" ? "Your opening offer" : "Client's opening offer") : "No price yet")
-      : d.released_at ? "Released to " + first(DB.nameOf(o.creatorId)) + (d.paid_mode !== "live" ? " · " + d.paid_mode : "") : d.paid_at ? "Paid · held by Rolvo" + (d.paid_mode !== "live" ? " · " + d.paid_mode : "") : d.status === "accepted" ? "Agreed · pay with " + payMethodName(d.method) : f.side === side ? "Order form sent" : "Order form needs your answer";
+      : d.released_at ? "Released to " + first(DB.nameOf(o.creatorId)) + (d.paid_mode !== "live" ? " · " + d.paid_mode : "") : d.refunded_at ? "Refunded" : d.changes_at ? "Changes requested" : d.delivered_at ? "Version " + d.version + " delivered" : d.paid_at ? "Paid · held by Rolvo" + (d.paid_mode !== "live" ? " · " + d.paid_mode : "") : d.status === "accepted" ? "Agreed · pay with " + payMethodName(d.method) : f.side === side ? "Order form sent" : "Order form needs your answer";
     return [h("div", { class: "ptop" }, h("div", { class: "ptitle" }, d ? d.title : o.title), price ? h("div", { class: "pprice" }, money(price)) : null),
       h("div", { class: "pfacts" }, h("span", { class: d && d.status === "accepted" ? "ok" : null }, fact), o.link ? outLink(o.link, "Product · " + linkHost(o.link)) : null, h("span", null, "Opened " + when(o.createdAt)))];
   },
@@ -226,18 +229,54 @@ const Chat = {
       if (error) throw new Error(chatSchemaMissing(error) ? "Order forms aren't switched on in the database yet." : error.message);
       this.onMessage(data); this.load(o.id, true); });   // reload: the form it replaced changed state too
   },
-  /* The client pays an accepted form. The database takes the money (wallet) or, in demo mode only, marks a card / PayPal form paid. */
+  /* The client pays an accepted form: from the wallet (the database takes it), or by card (Stripe takes it and the webhook marks the form paid). */
   async pay(o, m, btn){
     const d = m.data, sb = Auth.client(); if (btn) btn.disabled = true;
     const settle = async () => { const { data, error } = await sb.rpc("market_offer_pay", { p_msg: m.id });
       if (error){ toast(chatSchemaMissing(error) ? "Payments aren't switched on in the database yet." : error.message.replace(/^not enough/, "Not enough")); if (btn) btn.disabled = false; return; }
       this.onMessage(data); Wallet.load().then(() => this.paint(), () => {}); toast("Paid " + money(d.price) + (data.data.paid_mode === "live" ? "." : " · " + data.data.paid_mode + " mode.")); };
     let w; try { w = await Wallet.load(); } catch (e) { if (btn) btn.disabled = false; return toast(e.message); }
-    if (Wallet.local){ if (btn) btn.disabled = false; return toast("Payments aren't switched on in the database yet."); }
+    if (w.mode === "off" || Wallet.local){ if (btn) btn.disabled = false; return toast("Payments open soon. Your order form stays accepted until then."); }
     if (d.method === "wallet"){ if (w.balance >= d.price) return settle(); if (btn) btn.disabled = false; return Wallet.sheet(() => this.pay(o, m), d.price - w.balance); }
     if (btn) btn.disabled = false;
-    if (w.mode !== "demo" || LIVE.stripe) return toast(payMethodName(d.method) + " payments aren't connected yet. Change the form to Rolvo Wallet.");
-    pay.skipWallet = true; try { pay(o, d.price, "Order", () => { settle(); }); } finally { pay.skipWallet = false; }   // the demo card / PayPal sheet, then the database marks it paid as demo
+    return this.payCard(o, m);
+  },
+  payCard(o, m){
+    const d = m.data, fee = cardFee(d.price), slot = h("div", null, h("p", { class: "hint" }, "Loading secure card form…")), go = h("button", { class: "btn primary big", type: "button", disabled: true }, "Pay " + money(cents(d.price + fee)));
+    openSheet([phead("Pay " + money(d.price), d.title),
+      h("div", { class: "kv" }, h("dt", null, "Order"), h("dd", null, money(d.price)), h("dt", null, "Card processing"), h("dd", null, money(fee)), h("dt", null, "Total today"), h("dd", null, h("b", { style: { fontWeight: 500 } }, money(cents(d.price + fee))))),
+      slot, go, h("p", { class: "hint" }, "Rolvo holds the payment until you release it. Card details go to Stripe; Rolvo never sees them.")]);
+    let inWallet = false; const before = Wallet.data.balance;
+    const arrived = async () => { const { data } = await Auth.client().from("market_messages").select("id, seq, chat_id, side, kind, body, data, created_at").eq("id", m.id).single();
+      if (data && data.data.paid_at){ this.onMessage(data); return true; }
+      return inWallet = (await Wallet.load()).balance > before; };   // the form was cancelled or already paid meanwhile: the money is in the wallet instead
+    Wallet.card({ action: "offer_intent", msgId: m.id }, slot, go, arrived, () => { closeSheet(); this.load(o.id, true); Wallet.load().then(() => this.paint(), () => {});
+      toast(inWallet ? "This order form was no longer open, so your payment is in your wallet." : "Paid " + money(d.price) + ". Held by Rolvo."); })
+      .catch(e => slot.replaceChildren(h("p", { class: "hint warn", role: "alert" }, e.message)));
+  },
+  /* The creator hands over the work: a link to the file. Sending again replaces it. */
+  deliverForm(o, m){
+    const f = h("form", { class: "form", onsubmit: async e => { e.preventDefault(); const fd = new FormData(f), btn = f.querySelector("[type=submit]"), url = cleanUrl(fd.get("url")); if (!url) return toast("That doesn't look like a web address.");
+        btn.disabled = true; if (await this.step(o, "market_offer_deliver", { p_msg: m.id, p_url: url, p_note: fd.get("note") || null }, "Delivered.")) closeSheet(); else btn.disabled = false; } },
+      field("Link to the film", h("input", { class: "i", name: "url", required: true, inputmode: "url", autocomplete: "off", maxlength: "1000", placeholder: "Google Drive, Dropbox, Frame.io…" }), "the client must be able to open it"),
+      field("Note", h("textarea", { class: "i", name: "note", maxlength: "1000" }), "optional"),
+      h("button", { class: "btn primary big", type: "submit" }, "Deliver"));
+    openSheet([phead("Deliver", m.data.title), f]);
+  },
+  changesForm(o, m){
+    const f = h("form", { class: "form", onsubmit: async e => { e.preventDefault(); const btn = f.querySelector("[type=submit]"); btn.disabled = true;
+        if (await this.step(o, "market_offer_changes", { p_msg: m.id, p_note: new FormData(f).get("note") }, "Sent.")) closeSheet(); else btn.disabled = false; } },
+      field("What should change", h("textarea", { class: "i", name: "note", required: true, maxlength: "2000" })), h("button", { class: "btn primary big", type: "submit" }, "Ask for changes"));
+    openSheet([phead("Ask for changes", m.data.title), f]);
+  },
+  refundForm(o, m){
+    openSheet([phead("Refund " + money(m.data.price), m.data.title), h("p", null, "The full amount goes back to the client's wallet and this order closes. It can't be undone."),
+      h("button", { class: "btn primary big", type: "button", onclick: async e => { const b = e.currentTarget; b.disabled = true; if (await this.step(o, "market_offer_refund", { p_msg: m.id }, "Refunded.")) closeSheet(); else b.disabled = false; } }, "Refund the client")]);
+  },
+  async step(o, fn, args, ok){
+    const { data, error } = await Auth.client().rpc(fn, args);
+    if (error){ toast(chatSchemaMissing(error) ? "This isn't switched on in the database yet." : error.message.replace(/^./, c => c.toUpperCase())); return false; }
+    this.onMessage(data); this.load(o.id, true); toast(ok); return true;
   },
   /* The client releases a paid form: the creator's wallet gets the price minus the platform fee. The database does the sums. */
   release(o, m){
@@ -248,7 +287,7 @@ const Chat = {
       closeSheet(); this.onMessage(data); this.load(o.id, true); toast("Released to " + name + "."); };
     openSheet([phead("Release " + money(d.price), d.title),
       h("div", { class: "kv" }, h("dt", null, "You paid"), h("dd", null, money(d.price)), h("dt", null, "Platform fee · " + pct + "%"), h("dd", null, money(cents(d.price - net))), h("dt", null, name + " receives"), h("dd", null, h("b", { style: { fontWeight: 500 } }, money(net)))),
-      h("p", { class: "hint" }, "Release when you're happy with the work. It can't be undone."),
+      h("p", { class: "hint" }, (d.delivered_at ? "" : "Nothing has been delivered on this order yet. ") + "Release when you're happy with the work. It can't be undone."),
       h("button", { class: "btn primary big", type: "button", onclick: e => go(e.currentTarget) }, "Release to " + name)]);
   },
   async answer(m, ans){
