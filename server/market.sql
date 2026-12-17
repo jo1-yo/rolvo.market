@@ -139,7 +139,7 @@ revoke all on function market_enter(text, text), market_set_verified(uuid, boole
 grant execute on function market_enter(text, text), market_set_verified(uuid, boolean), market_is_admin() to authenticated;
 
 -- ───────────────────── Part 2 · Orders and payments ─────────────────────
--- Set ORDERS_IN_DB=true on the payments function only after the app writes orders here.
+-- Not used yet: orders agreed in a chat live in market_messages (Part 4) and are paid through Part 7.
 create table if not exists market_orders (
   id text primary key,
   client_id uuid references auth.users,
@@ -281,6 +281,7 @@ begin
   select coalesce(nullif(org, ''), nullif(name, ''), 'A client') into mine from public.market_profiles where id = me and is_client;
   if mine is null then raise exception 'client accounts only'; end if;
   if p_creator_key is null or length(p_creator_key) not between 2 and 80 then raise exception 'unknown creator'; end if;
+  if length(coalesce(p_meta, '{}')::text) > 4000 then raise exception 'that is too much detail'; end if;
   if length(trim(coalesce(p_title, ''))) not between 3 and 80 then raise exception 'the project needs a name'; end if;
   if (select count(*) from public.market_chats where client_id = me and created_at > now() - interval '1 day') >= 40 then
     raise exception 'too many new projects today';
@@ -407,7 +408,8 @@ begin
   return m;
 end $$;
 
--- p_answer: 'accept' or 'decline' (the side that received it), 'withdraw' (the side that sent it).
+-- p_answer: 'accept' or 'decline' (the side that received it), 'withdraw' (the side that sent it), or 'cancel' (either side, on an
+-- accepted form nobody has paid yet: otherwise a wrong price or a client who never pays would block the chat for good).
 create or replace function market_offer_answer(p_msg uuid, p_side text, p_answer text) returns market_messages
 language plpgsql security definer set search_path = public as $$
 declare me uuid := auth.uid(); m public.market_messages; st text; who text;
@@ -419,10 +421,12 @@ begin
   if not exists (select 1 from public.market_chats where id = m.chat_id and ((p_side = 'client' and client_id = me) or (p_side = 'creator' and creator_id = me))) then
     raise exception 'not your chat';
   end if;
-  if m.data->>'status' <> 'pending' then raise exception 'this order form is no longer open'; end if;
+  if p_answer = 'cancel' then
+    if m.data->>'status' <> 'accepted' or m.data->>'paid_at' is not null then raise exception 'only an accepted order form that isn''t paid can be cancelled'; end if;
+  elsif m.data->>'status' <> 'pending' then raise exception 'this order form is no longer open'; end if;
   if p_answer in ('accept','decline') and m.side = p_side then raise exception 'the other side answers an order form'; end if;
   if p_answer = 'withdraw' and m.side <> p_side then raise exception 'only the sender can withdraw'; end if;
-  st := case p_answer when 'accept' then 'accepted' when 'decline' then 'declined' when 'withdraw' then 'withdrawn' else null end;
+  st := case p_answer when 'accept' then 'accepted' when 'decline' then 'declined' when 'withdraw' then 'withdrawn' when 'cancel' then 'cancelled' else null end;
   if st is null then raise exception 'unknown answer'; end if;
   update public.market_messages set data = data || jsonb_build_object('status', st, 'answered_at', clock_timestamp()) where id = p_msg returning * into m;
   who := case p_side when 'client' then 'The client' else 'The creator' end;
@@ -484,6 +488,14 @@ language sql stable security definer set search_path = public as $$
   select coalesce((select value from public.market_settings where key = 'wallet_mode' and value in ('demo','test','live')), 'demo')
 $$;
 
+-- What can be withdrawn: money earned from released order forms, less what was already withdrawn, and never more than the balance:
+-- earnings that were spent on an order are gone. Money added by card can only be spent. Internal: not callable from the site.
+create or replace function market_withdrawable(p_user uuid, p_mode text) returns numeric
+language sql stable security definer set search_path = public as $$
+  select greatest(least(coalesce(sum(amount) filter (where kind in ('earning','payout')), 0), coalesce(sum(amount), 0)), 0)
+    from public.market_wallet_ledger where user_id = p_user and mode = p_mode
+$$;
+
 -- My wallet: mode, balance in that mode, and the latest rows.
 create or replace function market_wallet() returns jsonb
 language plpgsql stable security definer set search_path = public as $$
@@ -492,8 +504,7 @@ begin
   if me is null then raise exception 'not signed in'; end if;
   return jsonb_build_object('mode', md, 'fee_pct', public.market_fee_pct(),
     'balance', (select coalesce(sum(amount), 0) from public.market_wallet_ledger where user_id = me and mode = md),
-    -- what can be withdrawn: money earned from released order forms, less what was already withdrawn. Money added by card can only be spent.
-    'withdrawable', (select greatest(coalesce(sum(amount), 0), 0) from public.market_wallet_ledger where user_id = me and mode = md and kind in ('earning','payout')),
+    'withdrawable', public.market_withdrawable(me, md),
     'rows', (select coalesce(jsonb_agg(to_jsonb(x) order by x.id desc), '[]'::jsonb) from
               (select id, amount, kind, method, note, created_at from public.market_wallet_ledger where user_id = me and mode = md order by id desc limit 50) x));
 end $$;
@@ -514,6 +525,20 @@ begin
   return public.market_wallet();
 end $$;
 
+-- Marks an order form paid and says so in the chat. Internal: only market_offer_pay and market_card_paid call it, after taking the money.
+create or replace function market_offer_mark_paid(p_msg uuid, p_mode text) returns market_messages
+language plpgsql security definer set search_path = public as $$
+declare m public.market_messages;
+begin
+  update public.market_messages set data = data || jsonb_build_object('paid_at', clock_timestamp(), 'paid_mode', p_mode) where id = p_msg returning * into m;
+  insert into public.market_messages (chat_id, side, kind, body)
+    values (m.chat_id, 'system', 'system', case when p_mode = 'live'
+      then 'Paid $' || (m.data->>'price') || '. Held by Rolvo until the work is delivered.'
+      else 'Paid $' || (m.data->>'price') || ' in ' || p_mode || ' mode. No real money moved.' end);
+  update public.market_chats set last_text = 'Order form paid', last_side = 'client', last_at = clock_timestamp() where id = m.chat_id;
+  return m;
+end $$;
+
 -- The client pays an accepted order form. Wallet: the price is taken from the balance worked out here, never from a number
 -- the browser sends. Card / PayPal: only in demo mode, and marked as demo; a real card payment is confirmed by the processor.
 create or replace function market_offer_pay(p_msg uuid) returns market_messages
@@ -525,6 +550,7 @@ begin
   select * into m from public.market_messages where id = p_msg and kind = 'offer' for update;
   if m.id is null then raise exception 'no such order form'; end if;
   if not exists (select 1 from public.market_chats where id = m.chat_id and client_id = me) then raise exception 'only the client pays'; end if;
+  if exists (select 1 from public.market_chats where id = m.chat_id and creator_id = me) then raise exception 'you can''t pay yourself'; end if;
   if m.data->>'status' <> 'accepted' then raise exception 'this order form isn''t accepted'; end if;
   if m.data->>'paid_at' is not null then raise exception 'already paid'; end if;
   price := (m.data->>'price')::numeric; how := m.data->>'method';
@@ -533,20 +559,14 @@ begin
     if bal < price then raise exception 'not enough in your wallet: add %', to_char(price - bal, 'FM999999990.00'); end if;
     insert into public.market_wallet_ledger (user_id, amount, kind, mode, method, ref, note) values (me, -price, 'order', md, 'wallet', m.id::text, m.data->>'title');
   elsif md <> 'demo' then
-    raise exception 'card and PayPal payments aren''t connected yet';
+    raise exception 'card payments are confirmed by the card processor';
   end if;
-  update public.market_messages
-     set data = data || jsonb_build_object('paid_at', clock_timestamp(), 'paid_mode', case when how = 'wallet' then md else 'demo' end)
-   where id = p_msg returning * into m;
-  insert into public.market_messages (chat_id, side, kind, body)
-    values (m.chat_id, 'system', 'system', case when m.data->>'paid_mode' = 'live'
-      then 'Paid $' || (m.data->>'price') || '. Held by Rolvo until the work is delivered.'
-      else 'Paid $' || (m.data->>'price') || ' in ' || (m.data->>'paid_mode') || ' mode. No real money moved.' end);
-  update public.market_chats set last_text = 'Order form paid', last_side = 'client', last_at = clock_timestamp() where id = m.chat_id;
+  m := public.market_offer_mark_paid(p_msg, case when how = 'wallet' then md else 'demo' end);
   return m;
 end $$;
 
 revoke all on function market_wallet_mode(), market_wallet(), market_wallet_topup_demo(integer), market_offer_pay(uuid) from public, anon;
+revoke all on function market_withdrawable(uuid, text), market_offer_mark_paid(uuid, text) from public, anon, authenticated;
 grant execute on function market_wallet(), market_wallet_topup_demo(integer), market_offer_pay(uuid) to authenticated;
 
 -- ───────────────────── Part 6 · Releasing a paid order form, the platform fee, withdrawals ─────────────────────
@@ -589,9 +609,14 @@ begin
   if c.client_id is distinct from me then raise exception 'only the client releases a payment'; end if;
   if m.data->>'paid_at' is null then raise exception 'this order form isn''t paid'; end if;
   if m.data->>'released_at' is not null then raise exception 'already released'; end if;
+  if m.data->>'refunded_at' is not null then raise exception 'this order form was refunded'; end if;
   if c.creator_id is null then raise exception 'the creator hasn''t joined Rolvo yet, so the money stays held'; end if;
   if c.creator_id = me then raise exception 'you can''t release a payment to yourself'; end if;
   price := (m.data->>'price')::numeric; md := m.data->>'paid_mode';
+  -- a card payment taken back (refund or dispute) leaves the client's wallet below zero: the money isn't there to pass on
+  if (select coalesce(sum(amount), 0) from public.market_wallet_ledger where user_id = me and mode = md) < 0 then
+    raise exception 'a card payment on your account was returned, so releases are paused: contact Rolvo';
+  end if;
   fee := round(price * pct / 100, 2);
   -- the unique index on (kind, ref) makes a second earning for the same order form impossible
   insert into public.market_wallet_ledger (user_id, amount, kind, mode, method, ref, note) values (c.creator_id, price - fee, 'earning', md, 'wallet', m.id::text, m.data->>'title');
@@ -614,7 +639,7 @@ begin
   if me is null then raise exception 'not signed in'; end if;
   if amt is null or amt < 25 then raise exception 'the smallest withdrawal is 25 dollars'; end if;
   perform pg_advisory_xact_lock(hashtext(me::text));
-  select greatest(coalesce(sum(amount), 0), 0) into can from public.market_wallet_ledger where user_id = me and mode = md and kind in ('earning','payout');
+  can := public.market_withdrawable(me, md);
   if can < amt then raise exception 'you can withdraw up to %', to_char(can, 'FM999999990.00'); end if;
   insert into public.market_wallet_ledger (user_id, amount, kind, mode, method, note) values (me, -amt, 'payout', md, 'manual', 'Withdrawal requested');
   return public.market_wallet();
@@ -622,3 +647,222 @@ end $$;
 
 revoke all on function market_fee_pct(), market_offer_release(uuid), market_payout_request(numeric) from public, anon;
 grant execute on function market_offer_release(uuid), market_payout_request(numeric) to authenticated;
+
+-- ───────────────────── Part 7 · Real card payments, delivery, refunds, the payout queue ─────────────────────
+-- Card money reaches the ledger in one place: market_card_paid, called by the payments function after Stripe's signed webhook.
+-- Everything marked "service role" below can only be called with the service key, which lives in that function and nowhere else.
+alter table market_wallet_ledger add column if not exists source_ref text;   -- on a refund or dispute row: the PaymentIntent it takes back
+create index if not exists market_wallet_source on market_wallet_ledger (source_ref) where source_ref is not null;
+
+-- One row per card form opened. It exists to stop stolen-card testing: someone running many cards through a fresh account.
+create table if not exists market_card_attempts (
+  id bigint generated always as identity primary key,
+  user_id uuid not null references auth.users on delete cascade,
+  created_at timestamptz not null default clock_timestamp()
+);
+create index if not exists market_card_attempts_user on market_card_attempts (user_id, created_at desc);
+alter table market_card_attempts enable row level security;
+revoke all on market_card_attempts from anon, authenticated;
+
+-- Service role. Before a PaymentIntent is made: is this person allowed to pay, and how much? For an order form the price comes
+-- from the form itself. Returns the wallet mode too, so the function can refuse when its Stripe keys are for another mode.
+create or replace function market_card_begin(p_user uuid, p_msg uuid default null) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare m public.market_messages; c public.market_chats;
+begin
+  perform pg_advisory_xact_lock(hashtext(p_user::text));
+  if not exists (select 1 from public.market_profiles where id = p_user) then raise exception 'no account'; end if;
+  if (select count(*) from public.market_card_attempts where user_id = p_user and created_at > now() - interval '1 hour') >= 10
+     or (select count(*) from public.market_card_attempts where user_id = p_user and created_at > now() - interval '1 day') >= 30 then
+    raise exception 'too many payment attempts: try again later';
+  end if;
+  if p_msg is not null then
+    select * into m from public.market_messages where id = p_msg and kind = 'offer';
+    select * into c from public.market_chats where id = m.chat_id;
+    if c.id is null or c.client_id <> p_user then raise exception 'only the client pays'; end if;
+    if c.creator_id = p_user then raise exception 'you can''t pay yourself'; end if;
+    if m.data->>'status' <> 'accepted' then raise exception 'this order form isn''t accepted'; end if;
+    if m.data->>'paid_at' is not null then raise exception 'already paid'; end if;
+  end if;
+  insert into public.market_card_attempts (user_id) values (p_user);
+  return jsonb_build_object('mode', public.market_wallet_mode(), 'price', (m.data->>'price')::numeric, 'title', m.data->>'title');
+end $$;
+
+-- Service role. Stripe collected p_amount (the card fee is already taken off). It is always credited to the payer's wallet first,
+-- then spent on the order form if that is still waiting for exactly this. If the form was cancelled or paid meanwhile, the money
+-- simply stays in the wallet: nothing is lost and nothing is paid twice. A repeated webhook does nothing.
+create or replace function market_card_paid(p_user uuid, p_msg uuid, p_amount numeric, p_ref text, p_mode text) returns text
+language plpgsql security definer set search_path = public as $$
+declare m public.market_messages; n bigint; price numeric(12,2);
+begin
+  if p_amount is null or p_amount <= 0 or p_ref is null or p_mode not in ('test','live') then raise exception 'bad payment'; end if;
+  perform pg_advisory_xact_lock(hashtext(p_user::text));
+  insert into public.market_wallet_ledger (user_id, amount, kind, mode, method, ref, note)
+    values (p_user, p_amount, 'topup', p_mode, 'card', p_ref, 'Added funds') on conflict (kind, ref) where ref is not null do nothing returning id into n;
+  if n is null then return 'duplicate'; end if;
+  if p_msg is null then return 'wallet'; end if;
+  select * into m from public.market_messages where id = p_msg and kind = 'offer' for update;
+  price := (m.data->>'price')::numeric;
+  if m.id is null or m.data->>'status' <> 'accepted' or m.data->>'paid_at' is not null or price > p_amount or p_mode <> public.market_wallet_mode()
+     or not exists (select 1 from public.market_chats where id = m.chat_id and client_id = p_user) then return 'wallet'; end if;
+  insert into public.market_wallet_ledger (user_id, amount, kind, mode, method, ref, note) values (p_user, -price, 'order', p_mode, 'card', m.id::text, m.data->>'title');
+  perform public.market_offer_mark_paid(p_msg, p_mode);
+  return 'order';
+end $$;
+
+-- Service role. Stripe took card money back: a refund made in the Stripe dashboard (p_total = refunded so far on that payment) or a
+-- dispute. The wallet loses the same money, never more than was credited, so refunded money can't also be spent.
+create or replace function market_card_returned(p_pi text, p_kind text, p_total numeric, p_ref text) returns text
+language plpgsql security definer set search_path = public as $$
+declare t public.market_wallet_ledger; remaining numeric(12,2); take numeric(12,2);
+begin
+  select * into t from public.market_wallet_ledger where kind = 'topup' and ref = p_pi;
+  if t.id is null then return 'unknown'; end if;   -- not a Rolvo payment
+  perform pg_advisory_xact_lock(hashtext(t.user_id::text));
+  if p_kind = 'dispute_won' then
+    select -amount into take from public.market_wallet_ledger where kind = 'adjust' and ref = p_ref and source_ref = p_pi;
+    if take is null then return 'unknown'; end if;
+    insert into public.market_wallet_ledger (user_id, amount, kind, mode, method, ref, source_ref, note)
+      values (t.user_id, take, 'adjust', t.mode, 'card', p_ref || ':won', p_pi, 'Card dispute won') on conflict (kind, ref) where ref is not null do nothing;
+    return 'ok';
+  end if;
+  select t.amount + coalesce(sum(amount), 0) into remaining from public.market_wallet_ledger where kind = 'adjust' and source_ref = p_pi;
+  if p_kind = 'refund' then
+    select least(p_total, t.amount) + coalesce(sum(amount), 0) into take from public.market_wallet_ledger where kind = 'adjust' and source_ref = p_pi and note = 'Refunded to card';
+  elsif p_kind = 'dispute' then take := p_total;
+  else raise exception 'unknown kind'; end if;
+  take := least(take, remaining);
+  if take <= 0 then return 'nothing'; end if;
+  insert into public.market_wallet_ledger (user_id, amount, kind, mode, method, ref, source_ref, note)
+    values (t.user_id, -take, 'adjust', t.mode, 'card', p_ref, p_pi, case p_kind when 'refund' then 'Refunded to card' else 'Card dispute' end)
+    on conflict (kind, ref) where ref is not null do nothing;
+  return 'ok';
+end $$;
+
+-- The creator delivers a paid order form: a link to the finished film and an optional note. Delivering again replaces the link.
+create or replace function market_offer_deliver(p_msg uuid, p_url text, p_note text default null) returns market_messages
+language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); m public.market_messages; u text := trim(coalesce(p_url, '')); v integer;
+begin
+  if me is null then raise exception 'not signed in'; end if;
+  select * into m from public.market_messages where id = p_msg and kind = 'offer' for update;
+  if m.id is null or not exists (select 1 from public.market_chats where id = m.chat_id and creator_id = me) then raise exception 'only the creator delivers'; end if;
+  if m.data->>'paid_at' is null then raise exception 'this order form isn''t paid yet'; end if;
+  if coalesce(m.data->>'released_at', m.data->>'refunded_at') is not null then raise exception 'this order form is closed'; end if;
+  if u !~* '^https?://[^[:space:]<>"]+\.[^[:space:]<>"]+$' or length(u) > 1000 then raise exception 'that doesn''t look like a web address'; end if;
+  v := coalesce((m.data->>'version')::integer, 0) + 1;
+  update public.market_messages
+     set data = (data - 'changes_at') || jsonb_build_object('delivered_at', clock_timestamp(), 'delivery_url', u, 'delivery_note', left(trim(coalesce(p_note, '')), 1000), 'version', v)
+   where id = p_msg returning * into m;
+  insert into public.market_messages (chat_id, side, kind, body) values (m.chat_id, 'system', 'system', 'Version ' || v || ' delivered. The client can release the payment or ask for changes.');
+  update public.market_chats set last_text = 'Version ' || v || ' delivered', last_side = 'creator', last_at = clock_timestamp() where id = m.chat_id;
+  return m;
+end $$;
+
+-- The client asks for changes to a delivery. What to change goes into the chat as their message.
+create or replace function market_offer_changes(p_msg uuid, p_note text) returns market_messages
+language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); m public.market_messages; t text := trim(coalesce(p_note, ''));
+begin
+  if me is null then raise exception 'not signed in'; end if;
+  select * into m from public.market_messages where id = p_msg and kind = 'offer' for update;
+  if m.id is null or not exists (select 1 from public.market_chats where id = m.chat_id and client_id = me) then raise exception 'only the client asks for changes'; end if;
+  if m.data->>'delivered_at' is null or coalesce(m.data->>'released_at', m.data->>'refunded_at') is not null then raise exception 'there is no open delivery'; end if;
+  if length(t) not between 1 and 2000 then raise exception 'say what to change, in up to 2000 characters'; end if;
+  update public.market_messages set data = data || jsonb_build_object('changes_at', clock_timestamp()) where id = p_msg returning * into m;
+  perform public.market_chat_send(m.chat_id, 'client', t);
+  return m;
+end $$;
+
+-- Money held for an order form goes back to the client's wallet. The creator can do it (they can't or won't deliver), or an admin
+-- after looking at a dispute. Sending it on to the card is a refund in the Stripe dashboard, which market_card_returned then books.
+create or replace function market_offer_refund(p_msg uuid) returns market_messages
+language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); m public.market_messages; c public.market_chats; by_admin boolean;
+begin
+  if me is null then raise exception 'not signed in'; end if;
+  select * into m from public.market_messages where id = p_msg and kind = 'offer' for update;
+  if m.id is null then raise exception 'no such order form'; end if;
+  select * into c from public.market_chats where id = m.chat_id;
+  by_admin := c.creator_id is distinct from me;
+  if by_admin and not public.market_is_admin() then raise exception 'only the creator or Rolvo can refund'; end if;
+  if m.data->>'paid_at' is null then raise exception 'this order form isn''t paid'; end if;
+  if m.data->>'released_at' is not null then raise exception 'already released'; end if;
+  if m.data->>'refunded_at' is not null then raise exception 'already refunded'; end if;
+  -- only money that really left the wallet goes back (a demo card form never took any)
+  insert into public.market_wallet_ledger (user_id, amount, kind, mode, method, ref, note)
+    select user_id, -amount, 'refund', mode, method, ref, note from public.market_wallet_ledger where kind = 'order' and ref = m.id::text;
+  update public.market_messages set data = data || jsonb_build_object('refunded_at', clock_timestamp()) where id = p_msg returning * into m;
+  insert into public.market_messages (chat_id, side, kind, body)
+    values (m.chat_id, 'system', 'system', case when by_admin then 'Rolvo' else 'The creator' end || ' refunded $' || (m.data->>'price') || ' to the client''s wallet.');
+  update public.market_chats set last_text = 'Order form refunded', last_side = 'creator', last_at = clock_timestamp() where id = m.chat_id;
+  return m;
+end $$;
+
+-- Withdrawals are sent by hand. This is the record of what happened to each request: sent, or returned to the creator's wallet.
+create table if not exists market_payout_status (
+  ledger_id bigint primary key references market_wallet_ledger on delete restrict,
+  status text not null check (status in ('sent','returned')),
+  ref text,                                                    -- the transfer's reference at the bank or Stripe
+  by_admin uuid,
+  at timestamptz not null default clock_timestamp()
+);
+alter table market_payout_status enable row level security;
+revoke all on market_payout_status from anon, authenticated;
+
+create or replace function market_payout_settle(p_id bigint, p_status text, p_ref text default null) returns void
+language plpgsql security definer set search_path = public as $$
+declare r public.market_wallet_ledger;
+begin
+  if not public.market_is_admin() then raise exception 'admins only'; end if;
+  if p_status not in ('sent','returned') then raise exception 'sent or returned'; end if;
+  select * into r from public.market_wallet_ledger where id = p_id and kind = 'payout' and amount < 0;
+  if r.id is null then raise exception 'no such withdrawal'; end if;
+  insert into public.market_payout_status (ledger_id, status, ref, by_admin) values (p_id, p_status, left(p_ref, 200), auth.uid());   -- the key allows one answer per request
+  if p_status = 'returned' then
+    insert into public.market_wallet_ledger (user_id, amount, kind, mode, method, ref, note) values (r.user_id, -r.amount, 'payout', r.mode, 'manual', 'returned:' || r.id, 'Withdrawal returned');
+  end if;
+end $$;
+
+-- Admin: the money page. Totals in the current mode, order forms being held, withdrawals waiting, the latest ledger rows.
+create or replace function market_admin_money() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare md text := public.market_wallet_mode();
+begin
+  if not public.market_is_admin() then raise exception 'admins only'; end if;
+  return jsonb_build_object('mode', md,
+    'paid_in', (select coalesce(sum(amount), 0) from public.market_wallet_ledger where mode = md and method = 'card' and kind in ('topup','adjust')),
+    'wallets', (select coalesce(sum(amount), 0) from public.market_wallet_ledger where mode = md),
+    'fees', (select coalesce(sum(fee), 0) from public.market_fees where mode = md),
+    'held', (select coalesce(jsonb_agg(jsonb_build_object('id', m.id, 'title', m.data->>'title', 'price', (m.data->>'price')::numeric, 'paid_at', m.data->>'paid_at',
+               'delivered_at', m.data->>'delivered_at', 'changes_at', m.data->>'changes_at', 'client', cl.email, 'creator', cr.email) order by m.data->>'paid_at'), '[]'::jsonb)
+               from public.market_messages m join public.market_chats c on c.id = m.chat_id
+               left join public.market_profiles cl on cl.id = c.client_id left join public.market_profiles cr on cr.id = c.creator_id
+              where m.kind = 'offer' and m.data->>'paid_mode' = md and m.data->>'released_at' is null and m.data->>'refunded_at' is null),
+    'payouts', (select coalesce(jsonb_agg(jsonb_build_object('id', l.id, 'amount', -l.amount, 'at', l.created_at, 'email', p.email, 'name', p.name, 'status', s.status, 'ref', s.ref) order by l.id desc), '[]'::jsonb)
+               from public.market_wallet_ledger l left join public.market_payout_status s on s.ledger_id = l.id left join public.market_profiles p on p.id = l.user_id
+              where l.mode = md and l.kind = 'payout' and l.amount < 0),
+    'rows', (select coalesce(jsonb_agg(to_jsonb(x) order by x.id desc), '[]'::jsonb) from
+              (select l.id, l.created_at, l.kind, l.amount, l.method, l.ref, l.note, p.email from public.market_wallet_ledger l left join public.market_profiles p on p.id = l.user_id
+                where l.mode = md order by l.id desc limit 200) x));
+end $$;
+
+revoke all on function market_card_begin(uuid, uuid), market_card_paid(uuid, uuid, numeric, text, text), market_card_returned(text, text, numeric, text) from public, anon, authenticated;
+grant execute on function market_card_begin(uuid, uuid), market_card_paid(uuid, uuid, numeric, text, text), market_card_returned(text, text, numeric, text) to service_role;
+revoke all on function market_offer_deliver(uuid, text, text), market_offer_changes(uuid, text), market_offer_refund(uuid), market_payout_settle(bigint, text, text), market_admin_money() from public, anon;
+grant execute on function market_offer_deliver(uuid, text, text), market_offer_changes(uuid, text), market_offer_refund(uuid), market_payout_settle(bigint, text, text), market_admin_money() to authenticated;
+
+-- ───────────────────── Part 8 · Hardening ─────────────────────
+-- Supabase grants new tables and functions to the site's roles by default; row-level security was the only thing in the way here.
+revoke all on market_orders, market_payments from anon, authenticated;
+grant select on market_orders, market_payments to authenticated;
+revoke all on function market_chat_bind(uuid), market_new_user(), market_touch() from authenticated;
+-- Money records outlive the account: an account with wallet rows can't be deleted by accident.
+alter table market_wallet_ledger drop constraint if exists market_wallet_ledger_user_id_fkey;
+alter table market_wallet_ledger add constraint market_wallet_ledger_user_id_fkey foreign key (user_id) references auth.users on delete restrict;
+-- The fields people write themselves have a size limit. "not valid": rows already stored are not checked now.
+alter table market_profiles drop constraint if exists market_profiles_sizes;
+alter table market_profiles add constraint market_profiles_sizes check (
+  length(coalesce(name, '')) <= 200 and length(coalesce(org, '')) <= 200 and length(coalesce(avatar_url, '')) <= 2000
+  and length(coalesce(local_id, '')) <= 80 and length(coalesce(creator_local_id, '')) <= 80
+  and length(profile::text) <= 100000 and length(creator_profile::text) <= 100000) not valid;

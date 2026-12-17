@@ -283,7 +283,7 @@ function deliveryCard(o, d, u){
 }
 /* The client's balance next to "Projects": where the wallet lives, one tap from every chat. */
 function walletLink(){
-  const a = h("a", { class: "wlink", href: "#/wallet" }, "Wallet"); const show = w => { if (w) a.textContent = "Wallet " + money(w.balance); };
+  const a = h("a", { class: "wlink", href: "#/wallet" }, "Wallet"); const show = w => { if (w && w.mode !== "off") a.textContent = "Wallet " + money(w.balance); };
   if (Wallet.data) show(Wallet.data); Wallet.load().then(show, () => {}); return a;
 }
 function plusItems(o, u){
@@ -347,11 +347,12 @@ function plusTray(items){
   return { btn, tray };
 }
 const PAY_METHODS = [["wallet", "Rolvo Wallet"], ["card", "Card"], ["paypal", "PayPal"]];
+const payMethods = () => PAY_METHODS.filter(([k]) => k !== "paypal" || !LIVE.auth || LIVE.paypal);   // live, only what can really be paid with
 const payMethodName = k => (PAY_METHODS.find(x => x[0] === k) || PAY_METHODS[1])[1];
 /* cur = { title, kind, price, method } to start from; send(form) may return a promise that rejects with the reason it wasn't sent */
 function orderFormSheet(cur, sub, send){
-  let method = cur.method || "wallet";
-  const seg = h("div", { class: "seg", role: "tablist", "aria-label": "Pay with" }, ...PAY_METHODS.map(([k, l]) => h("button", { type: "button", role: "tab", "aria-selected": String(method === k), onclick: e => { method = k; for (const b of seg.children) b.setAttribute("aria-selected", String(b === e.currentTarget)); } }, l)));
+  let method = payMethods().some(([k]) => k === cur.method) ? cur.method : LIVE.auth ? "card" : "wallet";
+  const seg = h("div", { class: "seg", role: "tablist", "aria-label": "Pay with" }, ...payMethods().map(([k, l]) => h("button", { type: "button", role: "tab", "aria-selected": String(method === k), onclick: e => { method = k; for (const b of seg.children) b.setAttribute("aria-selected", String(b === e.currentTarget)); } }, l)));
   const kinds = Object.values(TAXONOMY).map(t => t.name);
   const f = h("form", { class: "form", onsubmit: async e => { e.preventDefault(); const fd = new FormData(f), btn = f.querySelector("[type=submit]"); btn.disabled = true;
       try { await send({ title: fd.get("title").trim(), kind: fd.get("kind"), price: Math.round(+fd.get("price")), method }); closeSheet(); }
@@ -366,7 +367,7 @@ function orderFormSheet(cur, sub, send){
 }
 /* f = { title, kind, price, method }; status: pending | accepted | declined | withdrawn | superseded */
 function offerCard(f, { status, mine, who, at, other, btns, foot, label }){
-  const st = label || { pending: mine ? "Waiting for " + other : "Needs your answer", accepted: "Accepted", declined: "Declined", withdrawn: "Withdrawn", superseded: "Replaced" }[status];
+  const st = label || { pending: mine ? "Waiting for " + other : "Needs your answer", accepted: "Accepted", declined: "Declined", withdrawn: "Withdrawn", cancelled: "Cancelled", superseded: "Replaced" }[status];
   return h("div", { class: "msg" + (mine ? " me" : "") }, h("span", { class: "who" }, who + " · " + ago(at)),
     h("div", { class: "ocard " + status },
       h("div", { class: "otop" }, h("span", null, "Order form"), h("span", { class: "ost" }, st)),

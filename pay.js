@@ -19,8 +19,10 @@ const payIcon = which => { const s = h("span", { class: "pmicon", "aria-hidden":
   : '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="#009cde" d="M9.4 21H5.9a.6.6 0 0 1-.6-.7L7.9 3.6c.1-.4.4-.6.8-.6h6c2.9 0 4.8 1.6 4.3 4.5-.6 3.6-3 5.2-6.4 5.2h-1.6c-.4 0-.7.3-.8.7z"/><path fill="#012169" d="M17.6 7.9c.9.6 1.4 1.7 1.1 3.3-.5 3.1-2.6 4.6-5.6 4.6h-.6c-.4 0-.7.3-.8.7l-.8 4.5H8a.5.5 0 0 1-.5-.6l.3-1.7"/></svg>'; return s; };
 
 function pay(o, amt, label, done){
+  // An order that lives only in this browser names its own amount, so a real account never pays through it.
+  const who = DB.me(); if (LIVE.auth && who && who.cloudId) return toast("This older project can't take payments. Start a new project with the creator.");
   // A browser-only order whose form says "Rolvo Wallet" is paid from the demo wallet in this browser.
-  if (!o.cloud && o.terms && o.terms.method === "wallet" && Wallet.local && !pay.skipWallet) return Wallet.load().then(w => {
+  if (!o.cloud && o.terms && o.terms.method === "wallet" && Wallet.local) return Wallet.load().then(w => {
     const short = cents(amt - w.balance);
     openSheet([phead(label + " · " + money(amt), o.title),
       h("div", { class: "kv" }, h("dt", null, label), h("dd", null, money(amt)), h("dt", null, "From"), h("dd", null, "Rolvo Wallet · demo"), h("dt", null, "Balance"), h("dd", null, money(w.balance))),
@@ -125,6 +127,9 @@ const walletSchemaMissing = e => !!e && ["PGRST202", "42883", "PGRST205", "42P01
 const WALLET_UNIT = 200;   // the price of one typical short film, used to say what a top-up buys
 const Wallet = {
   data: null, local: true,
+  /* A real account never sees pretend money: until card payments are connected its wallet is closed, not a demo. */
+  closed(){ const u = DB.me(); return !!(LIVE.auth && u && u.cloudId) && (!LIVE.stripe || !!(this.data && this.data.mode === "off")); },
+  off(){ this.local = false; return this.data = { mode: "off", balance: 0, withdrawable: 0, rows: [] }; },
   tag(mode){ return mode === "live" ? "" : mode === "test" ? "Test mode" : "Demo"; },
   buys(a){ const n = Math.floor(a / WALLET_UNIT); return n < 1 ? "" : money(a) + " covers " + n + " creator" + (n === 1 ? "" : "s") + " at " + money(WALLET_UNIT) + " each."; },
   rowsLocal(){ const u = DB.me(); return ((DB.state.cwallet ||= {})[u.id] ||= []); },
@@ -135,8 +140,9 @@ const Wallet = {
     const u = DB.me(); if (!u) return this.data = null;
     const sb = LIVE.auth && u.cloudId && Auth.client();
     if (sb){ const { data, error } = await sb.rpc("market_wallet");
+      if (walletSchemaMissing(error) || (data && data.mode === "demo")) return this.off();
       if (!error){ this.local = false; return this.data = { mode: data.mode, balance: Number(data.balance), withdrawable: Number(data.withdrawable) || 0, rows: data.rows.map(r => ({ ...r, amount: Number(r.amount) })) }; }
-      if (!walletSchemaMissing(error)) throw new Error(error.message); }
+      throw new Error(error.message); }
     const rows = this.rowsLocal(); this.local = true;
     return this.data = { mode: "demo", balance: cents(rows.reduce((n, r) => n + r.amount, 0)), withdrawable: this.canOut(rows), rows: rows.slice().reverse() };
   },
@@ -151,6 +157,7 @@ const Wallet = {
   async sheet(then, want){
     let w; try { w = await this.load(); } catch (e) { return toast("Couldn't load your wallet. " + e.message); }
     if (!w) return openSignIn(() => this.sheet(then, want));
+    if (this.closed()) return toast("Payments open soon.");
     const demo = w.mode === "demo", [lo, hi] = FEES.topup; let amount = want ? Math.max(lo, Math.ceil(want)) : 200;
     const custom = h("input", { class: "i", type: "number", min: String(lo), max: String(hi), step: "1", inputmode: "numeric", placeholder: "Other amount", "aria-label": "Other amount", oninput: () => { const v = Math.round(+custom.value); if (v > 0){ amount = v; draw(); } } });
     const chips = h("div", { class: "amts" }), buys = h("p", { class: "hint" }), btn = h("button", { class: "btn primary big", type: "button" }), slot = h("div");
@@ -187,9 +194,11 @@ const Wallet = {
   /* The wallet as a block on a page: balance, Add funds, Withdraw (creators), activity. Draws into `box`. */
   panel(box, side){
     const draw = w => { const tag = this.tag(w.mode), out = side === "creator";
+      if (w.mode === "off") return box.replaceChildren(h("div", { class: "wcard main" }, h("span", { class: "eyebrow" }, "Wallet"), h("b", { class: "wnum sm" }, "Payments open soon"),
+        h("span", { class: "hint" }, out ? "Released payments will land here. Nothing is paid in or out yet." : "You can message creators and agree on an order now, and pay here once card payments are on.")));
       box.replaceChildren(...[
         h("div", { class: "wcard main" }, h("span", { class: "eyebrow" }, tag ? "Wallet · " + tag.toLowerCase() + " balance" : "Wallet"), h("b", { class: "wnum" }, money(w.balance)),
-          h("div", { class: "row" }, h("button", { class: "btn primary", onclick: () => this.sheet(draw) }, "Add funds"),
+          h("div", { class: "row" }, this.closed() ? null : h("button", { class: "btn primary", onclick: () => this.sheet(draw) }, "Add funds"),
             out ? h("button", { class: "btn", disabled: w.withdrawable < FEES.minPayout, onclick: () => this.outSheet(draw) }, "Withdraw") : null),
           h("span", { class: "hint" }, (out ? "Released payments land here after the " + Math.round(FEES.commission * 100) + "% platform fee. Withdraw from " + money(FEES.minPayout) + ". " : "") + (w.mode === "demo" ? "Demo mode: payments aren't connected yet, so no real money is added or spent." : out ? "" : this.buys(1000)))),
         w.rows.length ? h("div", { class: "tbl" }, h("table", null, h("thead", null, h("tr", null, h("th", null, "When"), h("th", null, "What"), h("th", { style: { textAlign: "right" } }, "Amount"))),
@@ -198,18 +207,23 @@ const Wallet = {
   },
   /* Test / live: Stripe takes the card; the payments function credits the wallet when Stripe's webhook confirms it. */
   async topUpCard(amount, slot, btn, done){
-    if (!LIVE.stripe) throw new Error("Top-ups aren't connected yet.");
+    const before = this.data.balance; track("wallet_topup_started", { amount });
+    await this.card({ action: "wallet_topup", amount }, slot, btn, async () => (await this.load()).balance > before, done);
+  },
+  /* Stripe's own card form in `slot`. `body` asks the payments function for a PaymentIntent; `arrived()` says whether the database has
+     the money yet. The browser's word that a payment worked is never enough: only the webhook writes the ledger. */
+  async card(body, slot, btn, arrived, done){
+    if (!LIVE.stripe) throw new Error("Card payments aren't open yet.");
     await loadScript("https://js.stripe.com/v3/");
-    const { clientSecret } = await payApi({ action: "wallet_topup", amount });
+    const { clientSecret, amount } = await payApi(body), total = money(cents(amount + cardFee(amount)));
     const stripe = Stripe(CONFIG.stripePk), els = stripe.elements({ clientSecret, appearance: { theme: "stripe", variables: { colorPrimary: "#26251e", borderRadius: "6px" } } });
-    const mount = h("div", { class: "stripe-el" }), err = h("p", { class: "hint warn" }); slot.replaceChildren(mount, err); els.create("payment", { layout: "tabs" }).mount(mount);
-    const before = this.data.balance; btn.disabled = false; btn.textContent = "Pay " + money(cents(amount + cardFee(amount)));
-    track("wallet_topup_started", { amount });
+    const mount = h("div", { class: "stripe-el" }), err = h("p", { class: "hint warn", role: "alert" }); slot.replaceChildren(mount, err); els.create("payment", { layout: "tabs" }).mount(mount);
+    btn.disabled = false; btn.textContent = "Pay " + total;
     btn.onclick = async () => { btn.disabled = true; err.textContent = "";
       const { error } = await stripe.confirmPayment({ elements: els, redirect: "if_required" });
       if (error){ err.textContent = error.message; btn.disabled = false; return; }
-      btn.textContent = "Waiting for confirmation…";   // the ledger row is written by the webhook, so wait for it rather than assume
-      for (let i = 0; i < 15; i++){ await new Promise(r => setTimeout(r, 1500)); if ((await this.load()).balance > before) return done(); }
-      err.textContent = "The payment went through but hasn't reached your wallet yet. It will appear shortly."; };
+      btn.textContent = "Waiting for confirmation…";
+      for (let i = 0; i < 20; i++){ await new Promise(r => setTimeout(r, 1500)); try { if (await arrived()) return done(); } catch {} }   // a dropped connection here is not a failed payment
+      btn.textContent = "Paid"; err.textContent = "Your payment went through and is still being confirmed. Don't pay again: it will show here shortly."; };
   },
 };

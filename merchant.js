@@ -637,12 +637,14 @@ function vOnboarding(m){
     head("Budget and timing.", "Creators quote against this. A clear range gets faster, better replies.", Voice.button(f, VQ5, "Last part. Budget and timing."));
     page.append(f);
   }
+  if (W.step === 5 && Wallet.closed()){ const after = AFTER.get(); W = {};   // payments aren't open: nothing to add funds to
+    if (after && after.type === "hire"){ const c = DB.creator(after.creatorId); go("#/creator/" + c.id); setTimeout(() => startProject(c), 50); } else go("#/?tab=rec"); return; }
   if (W.step === 5){   // optional: put money in the wallet now, so hiring later is one tap. The answers are already saved.
     const finish = added => { const after = AFTER.get(); W = {}; if (!added) toast("You can add funds any time under Account → Wallet.");
       if (after && after.type === "hire"){ const c = DB.creator(after.creatorId); go("#/creator/" + c.id); setTimeout(() => startProject(c), 50); } else go("#/?tab=rec"); };
     head("Add funds to your wallet.", "Optional. " + Wallet.buys(1000) + " Pay each one from your balance in one tap.");
     page.append(h("div", { class: "row" }, h("button", { class: "btn primary big", onclick: () => Wallet.sheet(() => finish(true)) }, "Add funds"), h("button", { class: "btn big", onclick: () => finish(false) }, "Skip for now")),
-      h("p", { class: "hint" }, "Unspent funds stay in your Rolvo Wallet. You can also pay by card or PayPal per order."));
+      h("p", { class: "hint" }, "Unspent funds stay in your Rolvo Wallet. You can also pay by card per order."));
   }
 }
 
@@ -659,7 +661,7 @@ function vAccount(m){
   const rows = [["Sign-in", [u.email, u.phone].filter(Boolean).join(" · "), "via " + via], ["Name", u.name], ["Company", [u.org, p.website].filter(Boolean).join(" · ")], ["Work email", p.workEmail],
     ["Looking for", p.cat ? TAXONOMY[p.cat].name + (p.styles && p.styles.length ? " · " + p.styles.map(st => STYLES[st].name).join(", ") : "") : ""],
     ["Budget", budget ? money(budget[0]) + "–" + (budget[1] > 500000 ? "∞" : money(budget[1])) : ""], ["Verification", u.verified ? "Verified" : u.onboarded ? "In review" : ""]].filter(r => r[1]);
-  // Wallet: the balance, Add funds and what went in and out, on the account page itself. Demo funds until payments are connected (pay.js Wallet).
+  // Wallet: the balance, Add funds and what went in and out, on the account page itself. Closed until payments are connected (pay.js Wallet.closed).
   const wallet = h("div", { class: "stack acct-wallet", id: "wallet" }, h("p", { class: "hint" }, "Loading your wallet…"));
   Wallet.panel(wallet, "client");
   m.append(h("section", { class: "wrap section narrow" }, h("h1", { class: "pname" }, "Account"),
