@@ -125,7 +125,7 @@ function vApply(m){
     const f = h("form", { class: "form", onsubmit: e => { e.preventDefault(); const fd = new FormData(f);
       if (fd.get("ask") === "" || fd.get("days") == null) return toast("Pick a starting price and a delivery time.");
       if (!(u.name || "").trim() || !(u.cats || []).length || !(u.styles || []).length) { W.step = (u.name || "").trim() ? 1 : 0; render(); return toast("Add your name and what you make before going live."); }
-      Object.assign(u, { ask: +fd.get("ask"), days: +fd.get("days"), live: true, rating: u.rating || 4.8, approvedAt: now() }); DB.save(); W = {}; toast(u.works.length ? "You're live. Clients can find you now." : "You're in. Add a film to show up in the market."); go("#/chats"); } },
+      Object.assign(u, { ask: +fd.get("ask"), days: +fd.get("days"), live: true, rating: u.rating || 0, approvedAt: now() }); DB.save(); W = {}; toast(u.works.length ? "You're live. Clients can find you now." : "You're in. Add a film to show up in the market."); go("#/chats"); } },
       field("Starting price", tiers), samples,
       h("div", { class: "row2" }, field("Exact starting price (USD)", ask, "0 is fine"), h("div")),
       field("Typical delivery time", daysPicker(u.days), "from paid deposit to first cut"),

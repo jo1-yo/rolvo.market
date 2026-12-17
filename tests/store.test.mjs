@@ -84,6 +84,26 @@ test("one login can be a client and a creator, as two separate accounts", () => 
   assert.ok(Array.isArray(asCreator.works), "the creator side is a creator record");
 });
 
+test("a creator's rating averages their reviews; a completed order with no review does not count as a zero", () => {
+  const { DB } = loadStore("merchant");
+  const c = DB.signIn("buyer@example.com");
+  const creator = DB.roster()[0];
+  const finish = o => {
+    DB.acceptTerms(o.id, creator.id); DB.payDeposit(o.id);
+    DB.deliver(o.id, { url: "https://example.com/cut1" }); DB.decide(o.id, "approve");
+    DB.deliver(o.id, { url: "https://example.com/cut2" }); DB.decide(o.id, "approve");
+    DB.payBalance(o.id); assert.equal(o.status, "completed");
+    return o;
+  };
+  const newOrder = () => DB.createOrder({ clientId: c.id, creatorId: creator.id, title: "Film", brief: "", price: 1000 });
+  const o1 = finish(newOrder()), o2 = finish(newOrder());
+  assert.equal(DB.creator(creator.id).rating, 0, "completed orders with no review leave no rating");
+  DB.review(o2.id, c.id, 5, "great");
+  assert.equal(DB.creator(creator.id).rating, 5, "one 5-star review is 5, not 2.5");
+  DB.review(o1.id, c.id, 4, "good");
+  assert.equal(DB.creator(creator.id).rating, 4.5);
+});
+
 test("the admin console opens only for an account that is already an admin", () => {
   const { DB } = loadStore("admin", { adminEmails: ["team@rolvo.demo"] });
   assert.equal(DB.signIn("stranger@example.com"), null);
